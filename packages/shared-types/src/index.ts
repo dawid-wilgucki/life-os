@@ -541,7 +541,16 @@ export interface JobOffer {
 
 export type SolarStatus = 'online' | 'offline' | 'alarm' | 'unknown';
 
-export interface SolarCurrentData {
+/** Live data of ONE inverter (one PV installation). */
+export interface SolarInverterData {
+  /** Stable id of the installation from the API config, e.g. "inst1". */
+  id: string;
+  /** Display label, e.g. "Instalacja 1". */
+  label: string;
+  /** Installed PV capacity in kWp (from API config, not from Solarman). */
+  ratedKwp: number;
+  /** false when this inverter could not be read (the numeric fields are then 0). */
+  ok: boolean;
   /** Instantaneous AC output power, in watts (APo_t1). */
   powerNow: number;
   /** Energy generated today, in kWh (Etdy_ge1). */
@@ -555,11 +564,56 @@ export interface SolarCurrentData {
   pvVoltage: number;
   /** PV1 DC current, in amperes (DC1). */
   pvCurrent: number;
-  /** PV1 DC power, in watts (DP1). */
+  /** Total DC power of all strings, in watts (DP1 + DP2). */
   pvPower: number;
+  /** PV2 (second MPPT) DC voltage, in volts (DV2); 0 when the inverter has one string. */
+  pv2Voltage: number;
+  /** PV2 DC current, in amperes (DC2). */
+  pv2Current: number;
+  /** PV2 DC power, in watts (DP2). */
+  pv2Power: number;
   /** Solarman collectionTime, unix seconds. */
   collectionTime: number;
   updatedAt: IsoDateTime;
+}
+
+/** Sum over all inverters that could be read. */
+export interface SolarTotals {
+  /** Combined AC power, in watts. */
+  powerNow: number;
+  /** Combined energy generated today, in kWh. */
+  energyToday: number;
+  /** Combined lifetime energy, in kWh. */
+  energyTotal: number;
+  /** Combined installed capacity of all installations, in kWp. */
+  ratedKwp: number;
+  /** Aggregate status: alarm > offline (all) > online (any) > unknown. */
+  status: SolarStatus;
+}
+
+/** Response of GET /api/solar/current. */
+export interface SolarCurrentData {
+  inverters: SolarInverterData[];
+  total: SolarTotals;
+  updatedAt: IsoDateTime;
+}
+
+/** Raw data point from Solarman currentData (diagnostic endpoint). */
+export interface SolarRawDataPoint {
+  key: string;
+  name: string;
+  value: string;
+  unit: string | null;
+}
+
+/** Response of GET /api/solar/debug — raw dataList per inverter, to verify key names. */
+export interface SolarDebugInverter {
+  id: string;
+  sn: string;
+  ok: boolean;
+  deviceState: number | null;
+  collectionTime: number | null;
+  dataList: SolarRawDataPoint[];
 }
 
 /** Result of forcing a Solarman token refresh (token stays server-side in KV). */
