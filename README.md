@@ -79,6 +79,7 @@ cp apps/api/.dev.vars.example apps/api/.dev.vars
 | `SHELLY_SERVER_URI`         | server shown next to the key, e.g. `https://shelly-270-eu.shelly.cloud` |
 | `SHELLY_WEBHOOK_SECRET`     | optional, random string; enables `/hooks/shelly/<secret>`  |
 | `TWELVE_DATA_API_KEY`       | optional personal/internal market data; Yahoo Finance fallback remains available |
+| `MYFUND_API_KEY`            | optional myfund read-only key; Worker only, never exposed to the SPA |
 
 Non-secret vars (`FRONTEND_ORIGIN`) live in `apps/api/wrangler.toml`.
 

@@ -14,6 +14,7 @@ import { runGemMomentum } from '../lib/gem';
 import { geminiGenerate } from '../lib/gemini';
 import { fetchMarketSeries, searchMarketSymbols } from '../lib/market-data';
 import { createSupabase } from '../lib/supabase';
+import { fetchMyfundPortfolios } from '../lib/myfund';
 import type { InvestmentChartPreferences, InvestmentRange, InvestmentPreset } from '@life-os/shared-types';
 
 const GEM_URL = 'https://gem-strategy.dawidwilgucki9.workers.dev/status';
@@ -121,6 +122,13 @@ investmentsRouter.put('/chart-preferences', async (c) => {
     .upsert({ id: 'default', preferences, updated_at: new Date().toISOString() }, { onConflict: 'id' });
   if (error) return c.json({ error: 'preferences_unavailable' }, 503);
   return c.json(preferences);
+});
+
+// Read-only myfund summary; API credentials never leave the Worker.
+investmentsRouter.get('/myfund/summary', async (c) => {
+  const summary = await fetchMyfundPortfolios(c.env);
+  if (summary.configured && summary.portfolios.length === 0) return c.json(summary, 502);
+  return c.json(summary);
 });
 
 async function fetchJson(url: string, timeoutMs = 5000): Promise<unknown | null> {

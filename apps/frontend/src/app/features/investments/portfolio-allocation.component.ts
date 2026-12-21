@@ -26,7 +26,7 @@ const COLORS = ['#38bdf8', '#a78bfa', '#fbbf24', '#34d399', '#fb7185', '#2dd4bf'
           @for (portfolio of portfolios; track portfolio.name; let i = $index) {
             <li class="flex items-center justify-between gap-3 rounded-lg bg-surface-900/50 px-3 py-2 text-sm">
               <span class="flex min-w-0 items-center gap-2"><i class="h-2.5 w-2.5 shrink-0 rounded-full" [style.background]="COLORS[i % COLORS.length]"></i><span class="truncate">{{ portfolio.name }}</span></span>
-              <span class="shrink-0 text-right"><strong>{{ portfolio.value | number: '1.2-2' }} {{ portfolio.currency }}</strong><small class="ml-2 text-slate-500">{{ share(portfolio.value) | percent: '1.0-1' }}</small></span>
+              <span class="shrink-0 text-right"><strong>{{ portfolio.value | number: '1.2-2' }} {{ portfolio.currency }}</strong><small class="ml-2 text-slate-500">{{ share(portfolio) | percent: '1.0-1' }}</small></span>
             </li>
           }
         </ul>
@@ -44,18 +44,25 @@ export class PortfolioAllocationComponent {
   @Input() portfolios: MyfundPortfolioValue[] = [];
   readonly COLORS = COLORS;
 
-  total(): number { return this.portfolios.reduce((sum, item) => sum + item.value, 0); }
-  mixedCurrencies(): boolean { return new Set(this.portfolios.map((item) => item.currency)).size > 1; }
-  share(value: number): number { return this.total() > 0 ? value / this.total() : 0; }
+  total(): number {
+    return new Set(this.portfolios.map((item) => item.currency)).size > 1
+      ? this.portfolios.reduce((sum, item) => sum + (item.valuePln ?? 0), 0)
+      : this.portfolios.reduce((sum, item) => sum + item.value, 0);
+  }
+  mixedCurrencies(): boolean {
+    return new Set(this.portfolios.map((item) => item.currency)).size > 1 && this.portfolios.some((item) => item.valuePln == null);
+  }
   commonCurrency(): string {
     const currencies = new Set(this.portfolios.map((item) => item.currency));
-    return currencies.size === 1 ? [...currencies][0] : 'różne waluty';
+    return currencies.size === 1 ? [...currencies][0] : this.portfolios.every((item) => item.valuePln != null) ? 'PLN' : 'różne waluty';
   }
+  share(portfolio: MyfundPortfolioValue): number { return this.total() > 0 ? (this.commonCurrency() === 'PLN' ? (portfolio.valuePln ?? portfolio.value) : portfolio.value) / this.total() : 0; }
   pieBackground(): string {
     const total = this.total();
     let start = 0;
     const stops = this.portfolios.map((portfolio, index) => {
-      const end = start + (total > 0 ? portfolio.value / total : 0) * 100;
+      const value = this.commonCurrency() === 'PLN' ? (portfolio.valuePln ?? portfolio.value) : portfolio.value;
+      const end = start + (total > 0 ? value / total : 0) * 100;
       const stop = `${COLORS[index % COLORS.length]} ${start}% ${end}%`;
       start = end;
       return stop;

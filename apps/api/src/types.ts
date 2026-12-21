@@ -34,6 +34,8 @@ export interface Env {
   SHELLY_WEBHOOK_SECRET?: string;
   /** Twelve Data personal/internal-use API key. Keep it in Worker secrets only. */
   TWELVE_DATA_API_KEY?: string;
+  /** myfund.pl read-only API key. Keep it in Worker secrets only. */
+  MYFUND_API_KEY?: string;
 }
 
 /** Per-request values set by middleware and read by route handlers. */

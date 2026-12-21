@@ -208,12 +208,15 @@ export interface MyfundPortfolioValue {
   value: number;
   currency: string;
   asOf: IsoDate;
+  /** Current PLN value when NBP provides an FX rate for the portfolio currency. */
+  valuePln?: number | null;
 }
 
 export interface MyfundPortfolioSummary {
   configured: boolean;
   portfolios: MyfundPortfolioValue[];
   source: 'myfund' | null;
+  errors?: Array<{ name: string; error: string }>;
 }
 
 export interface GemRankingEntry {

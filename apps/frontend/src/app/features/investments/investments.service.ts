@@ -4,6 +4,7 @@ import type {
   InvestmentPreset,
   InvestmentRange,
   MarketChartResponse,
+  MyfundPortfolioSummary,
   MarketSymbolSearchResult,
 } from '@life-os/shared-types';
 import { finalize } from 'rxjs';
@@ -36,6 +37,8 @@ export class InvestmentsService {
   readonly searchResults = signal<MarketSymbolSearchResult[]>([]);
   readonly searchLoading = signal(false);
   readonly saveStatus = signal<'saved' | 'saving' | 'local'>('local');
+  readonly myfundSummary = signal<MyfundPortfolioSummary | null>(null);
+  readonly myfundLoading = signal(false);
 
   loadPreferences(): void {
     this.api.get<InvestmentChartPreferences>('/api/investments/chart-preferences').subscribe({
@@ -47,6 +50,7 @@ export class InvestmentsService {
         this.writeLocal(loaded);
         this.saveStatus.set('saved');
         if (loaded.activePreset !== 'portfolios') this.loadSeries();
+        else this.loadMyfund();
       },
       error: () => this.saveStatus.set('local'),
     });
@@ -101,6 +105,21 @@ export class InvestmentsService {
         this.market.set({ series: [], errors: body?.errors ?? symbols.map((symbol) => ({ symbol, error: body?.error ?? 'market_data_unavailable' })) });
       },
     });
+  }
+
+  loadMyfund(): void {
+    this.myfundLoading.set(true);
+    this.api.get<MyfundPortfolioSummary>('/api/investments/myfund/summary')
+      .pipe(finalize(() => this.myfundLoading.set(false)))
+      .subscribe({
+        next: (summary) => this.myfundSummary.set(summary),
+        error: (error) => {
+          const body = error?.error as MyfundPortfolioSummary | undefined;
+          this.myfundSummary.set(body && typeof body.configured === 'boolean'
+            ? body
+            : { configured: false, portfolios: [], source: null, errors: [] });
+        },
+      });
   }
 
   search(query: string): void {

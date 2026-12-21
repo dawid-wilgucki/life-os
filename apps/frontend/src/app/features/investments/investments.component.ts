@@ -35,7 +35,7 @@ const RANGES: Array<{ value: InvestmentRange; label: string }> = [
         </div>
         <div class="flex items-center gap-2">
           <span class="text-xs text-slate-500">{{ saveLabel() }}</span>
-          <button class="lo-btn-ghost" [disabled]="inv.marketLoading() || activePreset() === 'portfolios'" (click)="reload()">Odśwież</button>
+          <button class="lo-btn-ghost" [disabled]="inv.marketLoading() || inv.myfundLoading()" (click)="reload()">Odśwież</button>
         </div>
       </header>
 
@@ -54,18 +54,32 @@ const RANGES: Array<{ value: InvestmentRange; label: string }> = [
           <div class="grid gap-5 p-5 lg:grid-cols-[1fr_320px]">
             <div>
               <p class="text-xs font-medium uppercase tracking-wide text-slate-500">Łączna wartość portfeli</p>
-              @if (portfolioValues.length && portfolioCurrency() !== 'różne waluty') {
+              @if (portfolioValues().length && portfolioCurrency() !== 'różne waluty') {
                 <p class="mt-2 text-3xl font-semibold text-slate-200">{{ portfolioTotal() | number: '1.2-2' }} {{ portfolioCurrency() }}</p>
               } @else {
                 <p class="mt-2 text-3xl font-semibold text-slate-500">—</p>
               }
-              <p class="mt-2 text-sm text-slate-400">Połączymy tu wartości portfeli pobrane z myfund.</p>
-              <app-portfolio-allocation class="mt-5 block" [portfolios]="portfolioValues" />
+              <p class="mt-2 text-sm text-slate-400">
+                @if (inv.myfundLoading()) { Pobieram bieżące wartości z myfund… }
+                @else if (latestAsOf()) { Dane z {{ latestAsOf() }} · myfund }
+                @else if (inv.myfundSummary()?.configured === false) { Dodaj sekret API w Cloudflare Worker, aby pobrać wartości portfeli. }
+                @else { Bieżące wartości portfeli z myfund. }
+              </p>
+              <app-portfolio-allocation class="mt-5 block" [portfolios]="portfolioValues()" />
+              @if (inv.myfundSummary()?.errors?.length) {
+                <div class="mt-3 rounded-lg border border-amber-900/40 bg-amber-950/20 p-3 text-xs text-amber-200">
+                  Nie udało się odczytać: {{ portfolioErrors() }}. Sprawdź dokładne nazwy portfeli i ustawienia API myfund.
+                </div>
+              }
             </div>
             <aside class="rounded-xl bg-surface-900/45 p-4">
               <p class="font-medium">Integracja myfund</p>
-              <p class="mt-2 text-sm leading-6 text-slate-400">To miejsce jest przygotowane na podsumowanie wartości i udziałów portfeli. Po skonfigurowaniu API klucz będzie przechowywany wyłącznie jako sekret backendu.</p>
-              <p class="mt-4 rounded-lg border border-surface-700 p-3 text-xs leading-5 text-slate-500">Na tym etapie nie pobieram ani nie pokazuję danych przykładowych.</p>
+              <p class="mt-2 text-sm leading-6 text-slate-400">Klucz API jest używany wyłącznie przez backend Workera. Aplikacja odczytuje bieżącą wartość każdego portfela, bez dostępu do operacji zapisu.</p>
+              @if (inv.myfundSummary()?.configured) {
+                <p class="mt-4 rounded-lg border border-emerald-900/40 bg-emerald-950/20 p-3 text-xs leading-5 text-emerald-300">Połączenie z myfund jest skonfigurowane.</p>
+              } @else {
+                <p class="mt-4 rounded-lg border border-surface-700 p-3 text-xs leading-5 text-slate-500">Po dodaniu sekretu MYFUND_API_KEY i wdrożeniu Workera pojawią się tu wartości rzeczywiste. Nie używam kwot przykładowych.</p>
+              }
             </aside>
           </div>
         } @else {
@@ -200,7 +214,6 @@ export class InvestmentsComponent implements AfterViewInit, OnDestroy {
   readonly momentumFrom = signal('');
   readonly momentumTo = signal('');
   readonly hoverDetails = signal<{ date: string; values: Array<{ symbol: string; value: number; currency: string; color: string }> } | null>(null);
-  readonly portfolioValues: MyfundPortfolioValue[] = [];
   readonly prefs = this.inv.preferences;
   readonly activePreset = () => this.prefs().activePreset;
   query = '';
@@ -242,6 +255,7 @@ export class InvestmentsComponent implements AfterViewInit, OnDestroy {
     this.inv.updatePreferences({ activePreset: preset, range });
     this.setDefaultMomentumDates();
     if (preset !== 'portfolios') this.inv.loadSeries();
+    else this.inv.loadMyfund();
     setTimeout(() => { if (preset !== 'portfolios') this.initChart(); }, 0);
   }
 
@@ -266,14 +280,23 @@ export class InvestmentsComponent implements AfterViewInit, OnDestroy {
   searchSymbols(): void { this.inv.search(this.query); }
   chooseResult(symbol: string): void { if (this.inv.addSymbol(symbol)) this.query = ''; }
   addRawTicker(): void { if (this.inv.addSymbol(this.query)) this.query = ''; }
-  reload(): void { this.inv.loadSeries(); }
+  reload(): void { if (this.activePreset() === 'portfolios') this.inv.loadMyfund(); else this.inv.loadSeries(); }
 
   selectedSymbols(): string[] { return this.prefs().selectedSymbols[this.activePreset()]; }
+  portfolioValues(): MyfundPortfolioValue[] { return this.inv.myfundSummary()?.portfolios ?? []; }
+  portfolioErrors(): string { return (this.inv.myfundSummary()?.errors ?? []).map((item) => `${item.name}: ${item.error}`).join(', '); }
+  latestAsOf(): string { return this.portfolioValues().map((item) => item.asOf).sort().at(-1) ?? ''; }
   saveLabel(): string { return this.inv.saveStatus() === 'saved' ? 'Zapisano' : this.inv.saveStatus() === 'saving' ? 'Zapisuję…' : 'Zapis lokalny'; }
-  portfolioTotal(): number { return this.portfolioValues.reduce((sum, portfolio) => sum + portfolio.value, 0); }
+  portfolioTotal(): number | null {
+    const portfolios = this.portfolioValues();
+    if (new Set(portfolios.map((item) => item.currency)).size <= 1) return portfolios.reduce((sum, item) => sum + item.value, 0);
+    if (portfolios.every((item) => item.valuePln != null)) return portfolios.reduce((sum, item) => sum + item.valuePln!, 0);
+    return null;
+  }
   portfolioCurrency(): string {
-    const currencies = new Set(this.portfolioValues.map((portfolio) => portfolio.currency));
-    return currencies.size === 1 ? [...currencies][0] : 'różne waluty';
+    const portfolios = this.portfolioValues();
+    const currencies = new Set(portfolios.map((portfolio) => portfolio.currency));
+    return currencies.size === 1 ? [...currencies][0] : portfolios.length && portfolios.every((item) => item.valuePln != null) ? 'PLN' : 'różne waluty';
   }
   colorFor(symbol: string, index = 0): string {
     const symbols = this.selectedSymbols();
