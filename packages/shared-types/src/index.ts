@@ -153,6 +153,69 @@ export interface GoldStatus {
   date: IsoDate;
 }
 
+export type InvestmentPreset = 'gold' | 'long-term' | 'gem' | 'portfolios';
+export type InvestmentRange = '1m' | '3m' | '6m' | '1y' | '3y' | '5y' | 'max';
+export type InvestmentChartType = 'line' | 'candlestick';
+
+export interface MarketChartPoint {
+  date: IsoDate;
+  open: number | null;
+  high: number | null;
+  low: number | null;
+  close: number;
+  adjustedClose: number | null;
+  volume: number | null;
+}
+
+export interface MarketChartSeries {
+  symbol: string;
+  name: string;
+  currency: string;
+  unit?: string;
+  source: string;
+  delayed: boolean;
+  points: MarketChartPoint[];
+}
+
+export interface MarketChartResponse {
+  series: MarketChartSeries[];
+  errors: Array<{ symbol: string; error: string }>;
+}
+
+export interface MarketSymbolSearchResult {
+  symbol: string;
+  name: string;
+  exchange: string;
+  currency: string;
+  source: string;
+}
+
+export interface InvestmentChartPreferences {
+  activePreset: InvestmentPreset;
+  range: InvestmentRange;
+  chartType: InvestmentChartType;
+  normalized: boolean;
+  showSma20: boolean;
+  showSma50: boolean;
+  customFrom?: IsoDate;
+  customTo?: IsoDate;
+  selectedSymbols: Record<InvestmentPreset, string[]>;
+}
+
+/** Contract for the deferred myfund integration; values will power its cards and pie chart. */
+export interface MyfundPortfolioValue {
+  name: string;
+  value: number;
+  currency: string;
+  asOf: IsoDate;
+}
+
+export interface MyfundPortfolioSummary {
+  configured: boolean;
+  portfolios: MyfundPortfolioValue[];
+  source: 'myfund' | null;
+}
+
 export interface GemRankingEntry {
   ticker: string;
   score: number;

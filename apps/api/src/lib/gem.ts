@@ -5,14 +5,12 @@
 
 import type { GemMomentumEntry, GemRunResult } from '@life-os/shared-types';
 
-// 6 śledzonych ETF. CBUO.L mapowany na stabilny odpowiednik IUS3.DE
-// (iShares USD Treasury 1-3yr) — jak w oryginalnym workerze.
+// Tickers from the user's current GEM portfolio.
 const TICKERS: Record<string, string> = {
   'EIMI.L': 'EIMI.L',
   'CNDX.L': 'CNDX.L',
   'IWDA.L': 'IWDA.L',
-  'IUSQ.DE': 'IUSQ.DE',
-  'CBUO.L': 'IUS3.DE',
+  'CBU0.L': 'CBU0.L',
   'IB01.L': 'IB01.L',
 };
 
@@ -34,8 +32,8 @@ export async function runGemMomentum(
   currentHolding: string | null = null,
 ): Promise<GemRunResult> {
   const now = new Date();
-  const targetEnd = new Date(now.getFullYear(), now.getMonth() - 2, 1);
-  const targetStart = new Date(now.getFullYear(), now.getMonth() - 13, 1);
+  const targetEnd = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const targetStart = new Date(now.getFullYear(), now.getMonth() - 12, 1);
 
   const ranking: GemMomentumEntry[] = [];
   let errorCount = 0;

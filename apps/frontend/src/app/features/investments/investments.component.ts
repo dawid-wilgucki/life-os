@@ -1,212 +1,428 @@
-import { Component, OnInit, inject } from '@angular/core';
-import { DatePipe, DecimalPipe } from '@angular/common';
+import { DecimalPipe, PercentPipe } from '@angular/common';
+import { AfterViewInit, Component, ElementRef, OnDestroy, ViewChild, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import type { GoldCheckResult } from '@life-os/shared-types';
+import {
+  CandlestickSeries,
+  LineSeries,
+  createChart,
+  type IChartApi,
+  type ISeriesApi,
+  type MouseEventParams,
+  type Time,
+} from 'lightweight-charts';
+import type { InvestmentPreset, InvestmentRange, MarketChartPoint, MarketChartSeries, MyfundPortfolioValue } from '@life-os/shared-types';
 import { InvestmentsService } from './investments.service';
+import { PortfolioAllocationComponent } from './portfolio-allocation.component';
 import { PageBackgroundComponent } from '../../shared/page-background.component';
+
+const COLORS = ['#38bdf8', '#a78bfa', '#fbbf24', '#34d399', '#fb7185', '#2dd4bf', '#f472b6', '#60a5fa', '#c084fc', '#a3e635', '#fb923c', '#22d3ee', '#e879f9', '#4ade80', '#f87171'];
+const RANGES: Array<{ value: InvestmentRange; label: string }> = [
+  { value: '1m', label: '1M' }, { value: '3m', label: '3M' }, { value: '6m', label: '6M' },
+  { value: '1y', label: '1R' }, { value: '3y', label: '3L' }, { value: '5y', label: '5L' }, { value: 'max', label: 'Max' },
+];
 
 @Component({
   selector: 'app-investments',
   standalone: true,
-  imports: [DatePipe, DecimalPipe, FormsModule, PageBackgroundComponent],
+  imports: [DecimalPipe, PercentPipe, FormsModule, PageBackgroundComponent, PortfolioAllocationComponent],
   template: `
     <app-page-background theme="investments" />
-    <div class="relative mx-auto max-w-4xl p-6">
-      <div class="mb-4 flex items-center justify-between">
-        <h1 class="text-2xl font-semibold">Investments</h1>
-        <button class="lo-btn-ghost" (click)="inv.load()">↻ Refresh</button>
-      </div>
-
-      <!-- Gold — real-time NBP -->
-      <section class="lo-card p-5">
-        <h2 class="font-medium">🪙 Gold</h2>
-        @if (inv.gold(); as g) {
-          <div class="mt-4 grid grid-cols-2 gap-4">
-            <div class="rounded-lg bg-surface-800/60 p-4">
-              <p class="text-xs font-medium uppercase text-slate-500">1 uncja (oz)</p>
-              <p class="mt-2 text-2xl font-semibold">{{ g.pricePerOz | number: '1.2-2' }}</p>
-              <p class="text-sm text-slate-400">PLN</p>
-            </div>
-            <div class="rounded-lg bg-surface-800/60 p-4">
-              <p class="text-xs font-medium uppercase text-slate-500">1 gram</p>
-              <p class="mt-2 text-2xl font-semibold">{{ g.pricePerGram | number: '1.2-2' }}</p>
-              <p class="text-sm text-slate-400">PLN</p>
-            </div>
-          </div>
-          <p class="mt-3 text-xs text-slate-600">Źródło: NBP · notowanie z {{ g.date }}</p>
-        } @else if (inv.loading()) {
-          <p class="mt-3 text-slate-500">Pobieranie ceny…</p>
-        } @else {
-          <p class="mt-3 text-sm text-rose-400">Nie udało się pobrać danych z NBP.</p>
-        }
-      </section>
-
-      <!-- Sprawdź oferty złota (odpowiednik /check kwota [premia%]) -->
-      <section class="lo-card mt-4 p-5">
-        <h2 class="font-medium">🔎 Sprawdź oferty złota</h2>
-        <p class="mt-1 text-xs text-slate-500">
-          Odpowiednik komendy <code>/check kwota [premia%]</code> — szukaj okazji do podanej kwoty.
-        </p>
-
-        <div class="mt-3 flex flex-wrap items-end gap-3">
-          <label class="text-sm">
-            <span class="block text-xs text-slate-500">Max cena (PLN)</span>
-            <input type="number" min="1" class="lo-input mt-1 w-36" [(ngModel)]="amount" />
-          </label>
-          <label class="text-sm">
-            <span class="block text-xs text-slate-500">Max premia % (opcjonalnie)</span>
-            <input type="number" step="0.1" class="lo-input mt-1 w-44" [(ngModel)]="premium" placeholder="np. 9" />
-          </label>
-          <button
-            class="lo-btn"
-            [disabled]="inv.goldChecking() || !amount"
-            (click)="inv.checkGold(amount, premium)"
-          >
-            {{ inv.goldChecking() ? 'Szukam…' : 'Sprawdź' }}
-          </button>
+    <main class="relative mx-auto max-w-7xl p-4 sm:p-6">
+      <header class="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 class="text-2xl font-semibold">Inwestycje</h1>
+          <p class="mt-1 text-sm text-slate-400">Wykresy cen, portfeli i momentum w jednym miejscu.</p>
         </div>
+        <div class="flex items-center gap-2">
+          <span class="text-xs text-slate-500">{{ saveLabel() }}</span>
+          <button class="lo-btn-ghost" [disabled]="inv.marketLoading() || activePreset() === 'portfolios'" (click)="reload()">Odśwież</button>
+        </div>
+      </header>
 
-        @if (inv.goldCheck(); as r) {
-          <div class="mt-4">
-            <div class="flex items-center justify-between text-sm">
-              <span>
-                {{ r.count }} pozycji • SPOT NBP:
-                <strong>{{ r.spotPlnPerGram !== null ? (r.spotPlnPerGram | number: '1.2-2') + ' zł/g' : 'n/d' }}</strong>
-              </span>
-              @if (r.count > 0) {
-                <button class="lo-btn-ghost text-xs" (click)="downloadJson(r)">⬇ Pobierz pełny JSON</button>
+      <section class="lo-card overflow-hidden">
+        <nav class="flex gap-1 overflow-x-auto border-b border-white/5 p-2" aria-label="Widoki inwestycyjne">
+          @for (preset of presets; track preset.value) {
+            <button class="rounded-lg px-4 py-2 text-sm transition"
+              [class.bg-surface-700]="activePreset() === preset.value"
+              [class.text-white]="activePreset() === preset.value"
+              [class.text-slate-400]="activePreset() !== preset.value"
+              (click)="selectPreset(preset.value)">{{ preset.label }}</button>
+          }
+        </nav>
+
+        @if (activePreset() === 'portfolios') {
+          <div class="grid gap-5 p-5 lg:grid-cols-[1fr_320px]">
+            <div>
+              <p class="text-xs font-medium uppercase tracking-wide text-slate-500">Łączna wartość portfeli</p>
+              @if (portfolioValues.length && portfolioCurrency() !== 'różne waluty') {
+                <p class="mt-2 text-3xl font-semibold text-slate-200">{{ portfolioTotal() | number: '1.2-2' }} {{ portfolioCurrency() }}</p>
+              } @else {
+                <p class="mt-2 text-3xl font-semibold text-slate-500">—</p>
               }
+              <p class="mt-2 text-sm text-slate-400">Połączymy tu wartości portfeli pobrane z myfund.</p>
+              <app-portfolio-allocation class="mt-5 block" [portfolios]="portfolioValues" />
             </div>
-
-            @if (r.count > 0) {
-              <table class="mt-3 w-full text-sm">
-                <thead class="text-xs uppercase text-slate-500">
-                  <tr>
-                    <th class="py-1 text-left">Produkt</th>
-                    <th class="text-right">Waga</th>
-                    <th class="text-right">Cena</th>
-                    <th class="text-right">Premia</th>
-                    <th class="text-left">Dealer</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (o of r.offers.slice(0, 12); track o.numiUrl) {
-                    <tr class="border-t border-surface-800">
-                      <td class="py-1">
-                        <a class="text-sky-400 hover:underline" [href]="o.dealerUrl ?? o.numiUrl" target="_blank" rel="noopener">
-                          {{ o.title }}
-                        </a>
-                      </td>
-                      <td class="text-right text-slate-400">{{ o.grams !== null ? (o.grams | number: '1.0-2') + ' g' : '?' }}</td>
-                      <td class="text-right">{{ o.price | number: '1.2-2' }} zł</td>
-                      <td class="text-right text-amber-300">+{{ o.overSpot | number: '1.2-2' }}%</td>
-                      <td class="text-slate-400">{{ o.dealer ?? '—' }}</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-              @if (r.count > 12) {
-                <p class="mt-2 text-xs text-slate-500">Pokazano top 12 z {{ r.count }} — pełna lista w pliku JSON.</p>
-              }
-
-              <!-- Gemini analysis -->
-              <div class="mt-4 border-t border-surface-800 pt-4">
-                <button
-                  class="lo-btn"
-                  [disabled]="inv.goldAnalyzing()"
-                  (click)="inv.analyzeGold(r)"
-                >
-                  {{ inv.goldAnalyzing() ? '🤖 Analizuję…' : '🤖 Zapytaj Gemini o okazję' }}
-                </button>
-
-                @if (inv.goldAnalyzing()) {
-                  <p class="mt-3 text-xs text-slate-500">Gemini analizuje {{ r.count }} ofert…</p>
-                }
-
-                @if (inv.goldAnalysis(); as a) {
-                  <div class="mt-3 rounded-lg bg-surface-800/70 p-4 text-sm leading-relaxed text-slate-200" style="white-space: pre-wrap">
-                    <p class="mb-3 text-[11px] font-medium uppercase tracking-wide text-slate-500">Analiza Gemini</p>{{ a.analysis }}
-                  </div>
+            <aside class="rounded-xl bg-surface-900/45 p-4">
+              <p class="font-medium">Integracja myfund</p>
+              <p class="mt-2 text-sm leading-6 text-slate-400">To miejsce jest przygotowane na podsumowanie wartości i udziałów portfeli. Po skonfigurowaniu API klucz będzie przechowywany wyłącznie jako sekret backendu.</p>
+              <p class="mt-4 rounded-lg border border-surface-700 p-3 text-xs leading-5 text-slate-500">Na tym etapie nie pobieram ani nie pokazuję danych przykładowych.</p>
+            </aside>
+          </div>
+        } @else {
+          <div class="space-y-4 p-4 sm:p-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex flex-wrap gap-2">
+                @for (symbol of selectedSymbols(); track symbol; let i = $index) {
+                  <span class="inline-flex items-center gap-2 rounded-full border border-white/10 bg-surface-900/70 px-3 py-1.5 text-xs">
+                    <span class="h-2 w-2 rounded-full" [style.background]="colorFor(symbol, i)"></span>{{ symbol }}
+                    <button class="text-slate-500 hover:text-white" [attr.aria-label]="'Usuń ' + symbol" (click)="inv.removeSymbol(symbol)">×</button>
+                  </span>
                 }
               </div>
-            } @else {
-              <p class="mt-3 text-sm text-slate-500">Brak wyników dla podanych kryteriów.</p>
-            }
-          </div>
-        }
-      </section>
+              <div class="text-xs text-slate-500">Do 15 aktywów · ustawienia zapisują się automatycznie</div>
+            </div>
 
-      <!-- Analiza GEM (odpowiednik /sprawdz) -->
-      <section class="lo-card mt-4 p-5">
-        <div class="flex items-center justify-between">
-          <h2 class="font-medium">📈 Analiza GEM</h2>
-          <button
-            class="lo-btn"
-            [disabled]="inv.gemRunning()"
-            (click)="inv.runGem(inv.gemRun()?.currentHolding ?? null)"
-          >
-            {{ inv.gemRunning() ? 'Liczę…' : 'Uruchom analizę' }}
-          </button>
-        </div>
-        <p class="mt-1 text-xs text-slate-500">
-          Odpowiednik komendy <code>/sprawdz</code> — ranking momentum 12m-1m i decyzja rotacji.
-        </p>
-
-        @if (inv.gemRun(); as r) {
-          <table class="mt-4 w-full text-sm">
-            <thead class="text-xs uppercase text-slate-500">
-              <tr><th class="py-1 text-left">#</th><th class="text-left">Ticker</th><th class="text-right">Momentum</th></tr>
-            </thead>
-            <tbody>
-              @for (e of r.ranking; track e.name; let i = $index) {
-                <tr class="border-t border-surface-800">
-                  <td class="py-1 text-slate-500">{{ i === 0 ? '🥇' : i + 1 }}</td>
-                  <td class="font-medium">{{ e.name }}</td>
-                  <td class="text-right" [class.text-emerald-400]="e.momentum >= 0" [class.text-rose-400]="e.momentum < 0">
-                    {{ e.momentum | number: '1.2-2' }}%
-                  </td>
-                </tr>
+            <div class="relative flex max-w-2xl flex-wrap gap-2">
+              <input class="lo-input min-w-48 flex-1" [(ngModel)]="query" (keyup.enter)="searchSymbols()"
+                placeholder="Wpisz ticker, np. IUSQ.DE" aria-label="Wyszukaj ticker" />
+              <button class="lo-btn" [disabled]="inv.searchLoading() || selectedSymbols().length >= 15" (click)="searchSymbols()">{{ inv.searchLoading() ? 'Szukam…' : 'Wyszukaj' }}</button>
+              <button class="lo-btn-ghost" [disabled]="selectedSymbols().length >= 15" (click)="addRawTicker()">Dodaj ticker</button>
+              @if (inv.searchResults().length) {
+                <div class="absolute left-0 right-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-xl border border-surface-700 bg-surface-900 p-1 shadow-xl">
+                  @for (result of inv.searchResults(); track result.symbol) {
+                    <button class="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left hover:bg-surface-800" (click)="chooseResult(result.symbol)">
+                      <span><strong class="text-sm">{{ result.symbol }}</strong><span class="ml-2 text-sm text-slate-400">{{ result.name }}</span></span>
+                      <span class="text-xs text-slate-500">{{ result.exchange }} · {{ result.currency }}</span>
+                    </button>
+                  }
+                  <button class="w-full rounded-lg px-3 py-2 text-left text-xs text-sky-300 hover:bg-surface-800" (click)="addRawTicker()">Dodaj ticker „{{ query.trim().toUpperCase() }}”</button>
+                </div>
               }
-            </tbody>
-          </table>
+            </div>
 
-          <div class="mt-3 text-sm">
-            🎯 <span class="font-medium">Decyzja:</span>
-            @if (r.rotate) {
-              <span class="text-amber-300">⚠️ ROTACJA — nowym liderem jest <strong>{{ r.leader }}</strong>. Sprzedaj {{ r.currentHolding ?? '—' }} i kup {{ r.leader }}.</span>
-            } @else {
-              <span class="text-emerald-400">Trzymasz <strong>{{ r.currentHolding ?? r.leader ?? '—' }}</strong>. Brak rotacji.</span>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex flex-wrap gap-1 rounded-lg bg-surface-900/70 p-1">
+                @for (range of ranges; track range.value) {
+                  <button class="rounded-md px-3 py-1.5 text-xs" [class.bg-surface-700]="prefs().range === range.value && !prefs().customFrom"
+                    [class.text-white]="prefs().range === range.value && !prefs().customFrom" [class.text-slate-400]="prefs().range !== range.value || prefs().customFrom"
+                    (click)="setRange(range.value)">{{ range.label }}</button>
+                }
+              </div>
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <label class="text-slate-400">Od <input type="date" class="lo-input ml-1 w-36 py-1.5" [ngModel]="prefs().customFrom ?? ''" (ngModelChange)="customFrom.set($event)" /></label>
+                <label class="text-slate-400">Do <input type="date" class="lo-input ml-1 w-36 py-1.5" [ngModel]="prefs().customTo ?? ''" (ngModelChange)="customTo.set($event)" /></label>
+                <button class="lo-btn-ghost" (click)="applyCustomRange()">Ustaw daty</button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/5 pt-3 text-xs">
+              <label class="flex items-center gap-2 text-slate-300"><input type="checkbox" [ngModel]="prefs().normalized" (ngModelChange)="setDisplay({ normalized: $event })" /> Porównaj od 100</label>
+              <label class="flex items-center gap-2 text-slate-300"><input type="checkbox" [ngModel]="prefs().showSma20" (ngModelChange)="setDisplay({ showSma20: $event })" /> Średnia 20 sesji</label>
+              <label class="flex items-center gap-2 text-slate-300"><input type="checkbox" [ngModel]="prefs().showSma50" (ngModelChange)="setDisplay({ showSma50: $event })" /> Średnia 50 sesji</label>
+              <label class="ml-auto flex items-center gap-2 text-slate-400">Typ
+                <select class="lo-input w-36 py-1.5" [ngModel]="prefs().chartType" (ngModelChange)="setDisplay({ chartType: $event })">
+                  <option value="line">Linia</option><option value="candlestick">Świece</option>
+                </select>
+              </label>
+              @if (prefs().chartType === 'candlestick' && (selectedSymbols().length > 1 || prefs().normalized || activePreset() === 'gold')) {
+                <span class="text-[11px] text-slate-500">Świece wymagają jednego aktywa z danymi OHLC w widoku ceny.</span>
+              }
+              <button class="lo-btn-ghost" (click)="downloadCsv()">Pobierz CSV</button>
+            </div>
+
+            @if (inv.marketLoading()) { <p class="py-2 text-sm text-slate-500">Pobieram notowania…</p> }
+            @if (inv.market()?.errors?.length) {
+              <div class="rounded-lg border border-amber-900/40 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">
+                Nie udało się pobrać: {{ errorLabels() }}. Pozostałe serie nadal są wyświetlane.
+              </div>
+            }
+            <div #chartHost class="h-[340px] w-full sm:h-[430px]" aria-label="Interaktywny wykres inwestycyjny"></div>
+            @if (hoverDetails(); as hover) {
+              <div class="flex flex-wrap gap-x-4 gap-y-1 rounded-lg bg-surface-900/50 px-3 py-2 text-xs">
+                <strong class="text-slate-400">{{ hover.date }}</strong>
+                @for (value of hover.values; track value.symbol) {
+                  <span><i class="mr-1 inline-block h-2 w-2 rounded-full" [style.background]="value.color"></i>{{ value.symbol }} <strong>{{ value.value | number: '1.2-4' }}{{ prefs().normalized ? '' : ' ' + value.currency }}</strong></span>
+                }
+              </div>
+            }
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+              <span>{{ sourceLabels() }}</span><span>Notowania opóźnione / dzienne · TradingView Lightweight Charts</span>
+            </div>
+
+            @if (activePreset() === 'gem') {
+              <section class="border-t border-white/5 pt-4">
+                <div class="mb-3 flex flex-wrap items-end justify-between gap-3">
+                  <div><h2 class="font-medium">Ranking momentum 12m–1m</h2><p class="mt-1 text-xs text-slate-500">Domyślnie od pierwszego dnia miesiąca sprzed 12 miesięcy do pierwszego dnia poprzedniego miesiąca.</p></div>
+                  <div class="flex flex-wrap gap-2 text-xs">
+                    <label class="text-slate-400">Od <input type="date" class="lo-input ml-1 w-36 py-1.5" [ngModel]="momentumFrom()" (ngModelChange)="momentumFrom.set($event)" /></label>
+                    <label class="text-slate-400">Do <input type="date" class="lo-input ml-1 w-36 py-1.5" [ngModel]="momentumTo()" (ngModelChange)="momentumTo.set($event)" /></label>
+                    <button class="lo-btn-ghost" (click)="resetMomentumWindow()">Domyślne</button>
+                  </div>
+                </div>
+                @if (gemRanking().length) {
+                  <div class="overflow-x-auto"><table class="w-full text-sm">
+                    <thead class="text-left text-[11px] uppercase text-slate-500"><tr><th class="py-2">#</th><th>ETF</th><th>Okres danych</th><th class="text-right">Momentum</th></tr></thead>
+                    <tbody>@for (row of gemRanking(); track row.symbol; let i = $index) {
+                      <tr class="border-t border-white/5"><td class="py-2 text-slate-500">{{ i + 1 }}</td><td class="font-medium">{{ row.symbol }}</td><td class="text-xs text-slate-500">{{ row.from }} → {{ row.to }}</td><td class="text-right font-medium" [class.text-emerald-400]="row.return >= 0" [class.text-rose-400]="row.return < 0">{{ row.return | percent: '1.2-2' }}</td></tr>
+                    }</tbody>
+                  </table></div>
+                } @else { <p class="text-sm text-slate-500">Brak wystarczających danych w wybranym zakresie.</p> }
+              </section>
+            }
+
+            @if (analysisRows().length) {
+              <section class="border-t border-white/5 pt-4">
+                <h2 class="mb-2 font-medium">Podsumowanie serii</h2>
+                <div class="overflow-x-auto"><table class="w-full text-xs">
+                  <thead class="text-left uppercase text-slate-500"><tr><th class="py-2">Aktywo</th><th>Ostatnia cena</th><th>Waluta / jednostka</th><th class="text-right">Zmiana zakresu</th><th class="text-right">Max drawdown</th></tr></thead>
+                  <tbody>@for (row of analysisRows(); track row.symbol; let i = $index) {
+                    <tr class="border-t border-white/5"><td class="py-2"><span class="mr-2 inline-block h-2 w-2 rounded-full" [style.background]="colorFor(row.symbol, i)"></span>{{ row.symbol }}</td><td>{{ row.last | number: '1.2-4' }}</td><td class="text-slate-500">{{ row.currency }}{{ row.unit ? ' · ' + row.unit : '' }}</td><td class="text-right" [class.text-emerald-400]="row.change >= 0" [class.text-rose-400]="row.change < 0">{{ row.change | percent: '1.2-2' }}</td><td class="text-right text-slate-400">{{ row.drawdown | percent: '1.2-2' }}</td></tr>
+                  }</tbody>
+                </table></div>
+              </section>
             }
           </div>
-          @if (r.errorCount > 0) {
-            <p class="mt-1 text-xs text-slate-500">Uwaga: {{ r.errorCount }} instrumentów nie udało się pobrać.</p>
-          }
         }
       </section>
-
-      <p class="mt-4 text-xs text-slate-600">
-        Dane on-demand z publicznych źródeł (NBP, NumiTracker, Yahoo Finance). Logika przeniesiona z workerów gold-tracker i gem-strategy.
-      </p>
-    </div>
+      <p class="mt-3 text-[11px] leading-5 text-slate-600">Dane do prywatnego monitoringu, mogą być opóźnione i zależą od dostępności dostawców. Źródło i waluta są widoczne pod wykresem.</p>
+    </main>
   `,
 })
-export class InvestmentsComponent implements OnInit {
-  inv = inject(InvestmentsService);
+export class InvestmentsComponent implements AfterViewInit, OnDestroy {
+  readonly inv = inject(InvestmentsService);
+  readonly ranges = RANGES;
+  readonly presets: Array<{ value: InvestmentPreset; label: string }> = [
+    { value: 'gold', label: 'Złoto' }, { value: 'long-term', label: 'Długoterminowy' },
+    { value: 'gem', label: 'GEM' }, { value: 'portfolios', label: 'Portfele' },
+  ];
+  readonly customFrom = signal('');
+  readonly customTo = signal('');
+  readonly momentumFrom = signal('');
+  readonly momentumTo = signal('');
+  readonly hoverDetails = signal<{ date: string; values: Array<{ symbol: string; value: number; currency: string; color: string }> } | null>(null);
+  readonly portfolioValues: MyfundPortfolioValue[] = [];
+  readonly prefs = this.inv.preferences;
+  readonly activePreset = () => this.prefs().activePreset;
+  query = '';
 
-  amount = 700;
-  premium: number | null = null;
+  @ViewChild('chartHost') private chartHost?: ElementRef<HTMLDivElement>;
+  private chart: IChartApi | null = null;
+  private resizeObserver?: ResizeObserver;
+  private activeSeries: Array<ISeriesApi<'Line'> | ISeriesApi<'Candlestick'>> = [];
+  private renderedSeries: Array<{ symbol: string; currency: string; color: string; series: ISeriesApi<'Line'> | ISeriesApi<'Candlestick'> }> = [];
+  private crosshairHandler?: (param: MouseEventParams<Time>) => void;
 
-  ngOnInit(): void {
-    this.inv.load();
+  constructor() {
+    effect(() => {
+      this.inv.market();
+      this.prefs();
+      this.renderChart();
+    });
   }
 
-  downloadJson(result: GoldCheckResult): void {
-    const blob = new Blob([JSON.stringify(result.offers, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `gold_${result.maxPrice}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+  ngAfterViewInit(): void {
+    this.inv.loadPreferences();
+    this.setDefaultMomentumDates();
+    queueMicrotask(() => {
+      if (this.activePreset() !== 'portfolios') this.inv.loadSeries();
+    });
+    this.initChart();
+  }
+
+  ngOnDestroy(): void {
+    this.resizeObserver?.disconnect();
+    this.chart?.remove();
+  }
+
+  selectPreset(preset: InvestmentPreset): void {
+    this.resizeObserver?.disconnect();
+    this.chart?.remove();
+    this.chart = null;
+    const range = preset === 'gem' && ['1m', '3m', '6m', '1y'].includes(this.prefs().range) ? '3y' as InvestmentRange : this.prefs().range;
+    this.inv.updatePreferences({ activePreset: preset, range });
+    this.setDefaultMomentumDates();
+    if (preset !== 'portfolios') this.inv.loadSeries();
+    setTimeout(() => { if (preset !== 'portfolios') this.initChart(); }, 0);
+  }
+
+  setRange(range: InvestmentRange): void {
+    this.customFrom.set(''); this.customTo.set('');
+    this.inv.setRange(range);
+  }
+
+  applyCustomRange(): void {
+    const from = this.customFrom() || this.prefs().customFrom || ''; const to = this.customTo() || this.prefs().customTo || '';
+    if (!from || !to || from > to) return;
+    this.inv.updatePreferences({ customFrom: from, customTo: to });
+    if (this.activePreset() === 'gem') { this.momentumFrom.set(from); this.momentumTo.set(to); }
+    this.inv.loadSeries();
+  }
+
+  setDisplay(patch: { normalized?: boolean; showSma20?: boolean; showSma50?: boolean; chartType?: 'line' | 'candlestick' }): void {
+    this.inv.updatePreferences(patch);
+    this.renderChart();
+  }
+
+  searchSymbols(): void { this.inv.search(this.query); }
+  chooseResult(symbol: string): void { if (this.inv.addSymbol(symbol)) this.query = ''; }
+  addRawTicker(): void { if (this.inv.addSymbol(this.query)) this.query = ''; }
+  reload(): void { this.inv.loadSeries(); }
+
+  selectedSymbols(): string[] { return this.prefs().selectedSymbols[this.activePreset()]; }
+  saveLabel(): string { return this.inv.saveStatus() === 'saved' ? 'Zapisano' : this.inv.saveStatus() === 'saving' ? 'Zapisuję…' : 'Zapis lokalny'; }
+  portfolioTotal(): number { return this.portfolioValues.reduce((sum, portfolio) => sum + portfolio.value, 0); }
+  portfolioCurrency(): string {
+    const currencies = new Set(this.portfolioValues.map((portfolio) => portfolio.currency));
+    return currencies.size === 1 ? [...currencies][0] : 'różne waluty';
+  }
+  colorFor(symbol: string, index = 0): string {
+    const symbols = this.selectedSymbols();
+    const i = symbols.indexOf(symbol);
+    return COLORS[(i >= 0 ? i : index) % COLORS.length];
+  }
+  sourceLabels(): string {
+    const sources = [...new Set((this.inv.market()?.series ?? []).map((series) => `${series.source} · ${series.unit ?? series.currency}`))];
+    return sources.join('  |  ') || 'Brak załadowanych serii';
+  }
+  errorLabels(): string { return (this.inv.market()?.errors ?? []).map((error) => `${error.symbol} (${error.error})`).join(', '); }
+
+  analysisRows(): Array<{ symbol: string; currency: string; unit?: string; last: number; change: number; drawdown: number }> {
+    return (this.inv.market()?.series ?? []).map((series) => {
+      const points = series.points;
+      const first = points[0]; const latest = points.at(-1)!;
+      const firstValue = first.adjustedClose ?? first.close;
+      let peak = 0;
+      let minDrawdown = 0;
+      for (const point of points) {
+        const price = point.adjustedClose ?? point.close;
+        peak = Math.max(peak, price);
+        if (peak > 0) minDrawdown = Math.min(minDrawdown, price / peak - 1);
+      }
+      return { symbol: series.symbol, currency: series.currency, unit: series.unit, last: latest.close, change: firstValue > 0 ? ((latest.adjustedClose ?? latest.close) / firstValue) - 1 : 0, drawdown: minDrawdown };
+    }).filter((row) => Number.isFinite(row.last));
+  }
+
+  gemRanking(): Array<{ symbol: string; from: string; to: string; return: number }> {
+    const start = this.momentumFrom(); const end = this.momentumTo();
+    if (!start || !end || start >= end) return [];
+    return (this.inv.market()?.series ?? []).flatMap((series) => {
+      const startPoint = this.pointAtOrBefore(series, start);
+      const endPoint = this.pointAtOrBefore(series, end);
+      const startPrice = startPoint?.adjustedClose ?? startPoint?.close;
+      const endPrice = endPoint?.adjustedClose ?? endPoint?.close;
+      if (!startPoint || !endPoint || !startPrice || !endPrice) return [];
+      return [{ symbol: series.symbol, from: startPoint.date, to: endPoint.date, return: endPrice / startPrice - 1 }];
+    }).sort((a, b) => b.return - a.return);
+  }
+
+  resetMomentumWindow(): void { this.setDefaultMomentumDates(); }
+
+  downloadCsv(): void {
+    const series = this.inv.market()?.series ?? [];
+    if (!series.length) return;
+    const dates = [...new Set(series.flatMap((item) => item.points.map((point) => point.date)))].sort();
+    const rows = [['date', ...series.map((item) => item.symbol)].join(',')];
+    for (const date of dates) rows.push([date, ...series.map((item) => item.points.find((point) => point.date === date)?.adjustedClose ?? item.points.find((point) => point.date === date)?.close ?? '')].join(','));
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'life-os-investments.csv'; link.click(); URL.revokeObjectURL(link.href);
+  }
+
+  private initChart(): void {
+    if (!this.chartHost) return;
+    this.chart = createChart(this.chartHost.nativeElement, {
+      width: this.chartHost.nativeElement.clientWidth,
+      height: this.chartHost.nativeElement.clientHeight,
+      layout: { background: { color: 'transparent' }, textColor: '#94a3b8', attributionLogo: true },
+      grid: { vertLines: { color: 'rgba(148,163,184,0.07)' }, horzLines: { color: 'rgba(148,163,184,0.07)' } },
+      rightPriceScale: { borderColor: 'rgba(148,163,184,0.15)' },
+      timeScale: { borderColor: 'rgba(148,163,184,0.15)', timeVisible: false, rightOffset: 4 },
+      crosshair: { vertLine: { color: 'rgba(148,163,184,0.4)' }, horzLine: { color: 'rgba(148,163,184,0.4)' } },
+    });
+    this.resizeObserver = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width;
+      if (width && this.chart) this.chart.applyOptions({ width });
+    });
+    this.resizeObserver.observe(this.chartHost.nativeElement);
+    this.renderChart();
+  }
+
+  private renderChart(): void {
+    if (!this.chart) return;
+    this.clearChart();
+    const seriesList = this.inv.market()?.series ?? [];
+    const prefs = this.prefs();
+    if (!seriesList.length) { this.chart.timeScale().fitContent(); return; }
+    for (const [index, item] of seriesList.entries()) {
+      const candleMode = prefs.chartType === 'candlestick' && seriesList.length === 1 && !prefs.normalized && item.points.every((point) => point.open != null && point.high != null && point.low != null);
+      if (candleMode) {
+        const candle = this.chart.addSeries(CandlestickSeries, {
+          upColor: '#34d399', downColor: '#fb7185', borderVisible: false,
+          wickUpColor: '#34d399', wickDownColor: '#fb7185',
+        });
+        candle.setData(item.points.map((point) => ({ time: point.date as Time, open: point.open!, high: point.high!, low: point.low!, close: point.close })));
+        this.activeSeries.push(candle);
+        this.renderedSeries.push({ symbol: item.symbol, currency: item.currency, color: COLORS[index % COLORS.length], series: candle });
+        continue;
+      }
+      const sourceValues = item.points.map((point) => point.adjustedClose ?? point.close);
+      const base = sourceValues[0] || 1;
+      const chartSeries = this.chart.addSeries(LineSeries, { color: COLORS[index % COLORS.length], lineWidth: 2, priceLineVisible: true, lastValueVisible: true });
+      chartSeries.setData(item.points.map((point, i) => ({ time: point.date as Time, value: prefs.normalized ? (sourceValues[i] / base) * 100 : sourceValues[i] })));
+      this.activeSeries.push(chartSeries);
+      this.renderedSeries.push({ symbol: item.symbol, currency: item.currency, color: COLORS[index % COLORS.length], series: chartSeries });
+      if (index === 0 && !prefs.normalized) {
+        if (prefs.showSma20) this.addSma(item, 20, '#facc15');
+        if (prefs.showSma50) this.addSma(item, 50, '#f472b6');
+      }
+    }
+    this.crosshairHandler = (param) => {
+      if (!param.time) { this.hoverDetails.set(null); return; }
+      const date = this.formatChartTime(param.time);
+      const values = this.renderedSeries.flatMap((entry) => {
+        const row = param.seriesData.get(entry.series) as { value?: number; close?: number } | undefined;
+        const value = row?.value ?? row?.close;
+        return value == null ? [] : [{ symbol: entry.symbol, value, currency: entry.currency, color: entry.color }];
+      });
+      this.hoverDetails.set(values.length ? { date, values } : null);
+    };
+    this.chart.subscribeCrosshairMove(this.crosshairHandler);
+    this.chart.timeScale().fitContent();
+  }
+
+  private addSma(item: MarketChartSeries, period: number, color: string): void {
+    const line = this.chart!.addSeries(LineSeries, { color, lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false });
+    const values = item.points.map((point) => point.adjustedClose ?? point.close);
+    const data = item.points.flatMap((point, index) => index < period - 1 ? [] : [{ time: point.date as Time, value: values.slice(index - period + 1, index + 1).reduce((sum, value) => sum + value, 0) / period }]);
+    line.setData(data);
+    this.activeSeries.push(line);
+  }
+
+  private clearChart(): void {
+    if (!this.chart) return;
+    if (this.crosshairHandler) this.chart.unsubscribeCrosshairMove(this.crosshairHandler);
+    this.crosshairHandler = undefined;
+    this.renderedSeries = [];
+    this.hoverDetails.set(null);
+    for (const series of this.activeSeries) this.chart.removeSeries(series);
+    this.activeSeries = [];
+  }
+
+  private formatChartTime(time: Time): string {
+    if (typeof time === 'string') return time;
+    if (typeof time === 'number') return new Date(time * 1000).toISOString().slice(0, 10);
+    return `${time.year}-${String(time.month).padStart(2, '0')}-${String(time.day).padStart(2, '0')}`;
+  }
+
+  private pointAtOrBefore(series: MarketChartSeries, date: string): MarketChartPoint | undefined {
+    let result: MarketChartPoint | undefined;
+    for (const point of series.points) if (point.date <= date) result = point; else break;
+    return result;
+  }
+
+  private setDefaultMomentumDates(): void {
+    const start = new Date(); start.setUTCDate(1); start.setUTCHours(0, 0, 0, 0); start.setUTCMonth(start.getUTCMonth() - 12);
+    const end = new Date(); end.setUTCDate(1); end.setUTCHours(0, 0, 0, 0); end.setUTCMonth(end.getUTCMonth() - 1);
+    this.momentumFrom.set(start.toISOString().slice(0, 10));
+    this.momentumTo.set(end.toISOString().slice(0, 10));
   }
 }

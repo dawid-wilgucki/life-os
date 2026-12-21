@@ -5,7 +5,7 @@ policies**, so only the Worker's service-role key can read/write them.
 
 ## Apply
 
-**Option A — Supabase SQL editor:** paste each file in order (0001 → 0016) and run.
+**Option A — Supabase SQL editor:** paste each file in order (0001 → 0017) and run.
 
 **Option B — Supabase CLI:**
 
@@ -13,7 +13,7 @@ policies**, so only the Worker's service-role key can read/write them.
 supabase db push           # if using the CLI migration workflow
 # or apply directly:
 psql "$SUPABASE_DB_URL" -f 0001_google_accounts.sql
-# ...through 0016
+# ...through 0017
 ```
 
 ## Notes
@@ -26,3 +26,5 @@ psql "$SUPABASE_DB_URL" -f 0001_google_accounts.sql
   lights; `0016_shelly_functions.sql` adds the SQL aggregations the Worker calls
   via `supabase.rpc` (`shelly_energy_between`, `shelly_energy_series`,
   `shelly_activity_series`). Both are idempotent (safe to re-run).
+- `0017_investment_chart_preferences.sql` stores the chart selection, tickers,
+  range and display settings for the single Life.OS owner.

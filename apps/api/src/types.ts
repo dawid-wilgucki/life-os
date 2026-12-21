@@ -32,6 +32,8 @@ export interface Env {
   SHELLY_SERVER_URI?: string;
   /** Optional: secret path segment for /hooks/shelly/<secret> (device webhooks). */
   SHELLY_WEBHOOK_SECRET?: string;
+  /** Twelve Data personal/internal-use API key. Keep it in Worker secrets only. */
+  TWELVE_DATA_API_KEY?: string;
 }
 
 /** Per-request values set by middleware and read by route handlers. */

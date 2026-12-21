@@ -33,7 +33,7 @@ life-os/
 │       │   ├── shelly/  # Shelly: normalisation, rules, alerts, backfill
 │       │   ├── lib/     # google, supabase, jwt, telegram
 │       │   └── middleware/
-│       └── migrations/  # Supabase SQL (0001..0016)
+│       └── migrations/  # Supabase SQL (0001..0017)
 └── packages/
     └── shared-types/    # shared TypeScript interfaces (frontend + api)
 ```
@@ -78,6 +78,7 @@ cp apps/api/.dev.vars.example apps/api/.dev.vars
 | `SHELLY_AUTH_KEY`           | Shelly app → User settings → Authorization cloud key       |
 | `SHELLY_SERVER_URI`         | server shown next to the key, e.g. `https://shelly-270-eu.shelly.cloud` |
 | `SHELLY_WEBHOOK_SECRET`     | optional, random string; enables `/hooks/shelly/<secret>`  |
+| `TWELVE_DATA_API_KEY`       | optional personal/internal market data; Yahoo Finance fallback remains available |
 
 Non-secret vars (`FRONTEND_ORIGIN`) live in `apps/api/wrangler.toml`.
 
@@ -95,7 +96,7 @@ Non-secret vars (`FRONTEND_ORIGIN`) live in `apps/api/wrangler.toml`.
 
 ## 4. Database migrations
 
-Apply the SQL in `apps/api/migrations/` in order (0001 → 0016) via the Supabase
+Apply the SQL in `apps/api/migrations/` in order (0001 → 0017) via the Supabase
 SQL editor or CLI. See [`apps/api/migrations/README.md`](apps/api/migrations/README.md).
 RLS is enabled on every table with no policies, so only the Worker's
 service-role key can read/write.

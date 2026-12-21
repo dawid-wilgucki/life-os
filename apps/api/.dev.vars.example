@@ -24,3 +24,5 @@ SHELLY_AUTH_KEY=your-shelly-auth-key
 SHELLY_SERVER_URI=https://shelly-XX-eu.shelly.cloud
 # Optional: secret path segment for device webhooks (/hooks/shelly/<secret>)
 SHELLY_WEBHOOK_SECRET=long-random-string
+# Optional personal/internal-use market data key (Twelve Data Basic).
+TWELVE_DATA_API_KEY=your-twelve-data-api-key

@@ -12,6 +12,9 @@ import { requireAuth } from '../middleware/auth';
 import { checkGold } from '../lib/gold';
 import { runGemMomentum } from '../lib/gem';
 import { geminiGenerate } from '../lib/gemini';
+import { fetchMarketSeries, searchMarketSymbols } from '../lib/market-data';
+import { createSupabase } from '../lib/supabase';
+import type { InvestmentChartPreferences, InvestmentRange, InvestmentPreset } from '@life-os/shared-types';
 
 const GEM_URL = 'https://gem-strategy.dawidwilgucki9.workers.dev/status';
 
@@ -19,6 +22,106 @@ const OZ_TO_GRAMS = 31.1035;
 
 export const investmentsRouter = new Hono<AppContext>();
 investmentsRouter.use('*', requireAuth);
+
+const DEFAULT_CHART_PREFERENCES: InvestmentChartPreferences = {
+  activePreset: 'gold',
+  range: '1y',
+  chartType: 'line',
+  normalized: false,
+  showSma20: false,
+  showSma50: false,
+  customFrom: undefined,
+  customTo: undefined,
+  selectedSymbols: {
+    gold: ['GOLD_PLN'],
+    'long-term': ['IUSQ.DE'],
+    gem: ['IWDA.L', 'CNDX.L', 'EIMI.L', 'CBU0.L', 'IB01.L'],
+    portfolios: [],
+  },
+};
+
+const VALID_PRESETS: InvestmentPreset[] = ['gold', 'long-term', 'gem', 'portfolios'];
+const VALID_RANGES: InvestmentRange[] = ['1m', '3m', '6m', '1y', '3y', '5y', 'max'];
+
+function parseChartPreferences(value: unknown): InvestmentChartPreferences | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Partial<InvestmentChartPreferences>;
+  if (!VALID_PRESETS.includes(raw.activePreset as InvestmentPreset)) return null;
+  if (!VALID_RANGES.includes(raw.range as InvestmentRange)) return null;
+  if (raw.chartType !== 'line' && raw.chartType !== 'candlestick') return null;
+  if (typeof raw.normalized !== 'boolean' || typeof raw.showSma20 !== 'boolean' || typeof raw.showSma50 !== 'boolean') return null;
+  if (!raw.selectedSymbols || typeof raw.selectedSymbols !== 'object') return null;
+  for (const date of [raw.customFrom, raw.customTo]) {
+    if (date != null && (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date))) return null;
+  }
+  const selectedSymbols = {} as InvestmentChartPreferences['selectedSymbols'];
+  for (const preset of VALID_PRESETS) {
+    const list = raw.selectedSymbols[preset];
+    if (!Array.isArray(list) || list.length > 15 || list.some((symbol) => typeof symbol !== 'string' || symbol.length > 24)) return null;
+    selectedSymbols[preset] = [...new Set(list.map((symbol) => symbol.trim().toUpperCase()).filter(Boolean))];
+  }
+  return { ...raw, selectedSymbols } as InvestmentChartPreferences;
+}
+
+// GET /market/series?symbols=IUSQ.DE,IWDA.L&range=1y
+investmentsRouter.get('/market/series', async (c) => {
+  const symbols = [...new Set((c.req.query('symbols') ?? '').split(',').map((item) => item.trim().toUpperCase()).filter(Boolean))];
+  if (symbols.length < 1 || symbols.length > 15) return c.json({ error: 'invalid_symbols' }, 400);
+  const range = (c.req.query('range') ?? '1y') as InvestmentRange;
+  if (!VALID_RANGES.includes(range)) return c.json({ error: 'invalid_range' }, 400);
+  const from = c.req.query('from');
+  const to = c.req.query('to');
+  if ((from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to && !/^\d{4}-\d{2}-\d{2}$/.test(to)) || (from && to && from > to)) {
+    return c.json({ error: 'invalid_date_range' }, 400);
+  }
+
+  const cache = caches.default;
+  const cacheRequest = new Request(c.req.url, { method: 'GET' });
+  const cached = await cache.match(cacheRequest);
+  if (cached) return cached;
+
+  const results = await Promise.allSettled(symbols.map((symbol) => fetchMarketSeries(symbol, range, c.env, from, to)));
+  const series = results.flatMap((result) => result.status === 'fulfilled' && result.value.points.length ? [result.value] : []);
+  const errors = results.flatMap((result, index) => result.status === 'rejected' || (result.status === 'fulfilled' && result.value.points.length === 0)
+    ? [{ symbol: symbols[index], error: result.status === 'rejected' ? (result.reason instanceof Error ? result.reason.message : 'market_data_unavailable') : 'no_data_for_range' }]
+    : []);
+  const response = c.json({ series, errors }, series.length ? 200 : 502);
+  response.headers.set('Cache-Control', 'public, max-age=60, s-maxage=900');
+  if (series.length) c.executionCtx.waitUntil(cache.put(cacheRequest, response.clone()));
+  return response;
+});
+
+// GET /market/search?q=IUSQ
+investmentsRouter.get('/market/search', async (c) => {
+  const query = c.req.query('q') ?? '';
+  if (query.trim().length > 40) return c.json({ error: 'query_too_long' }, 400);
+  return c.json({ results: await searchMarketSymbols(query, c.env) });
+});
+
+// User settings are kept in Supabase; the SPA also has a local fallback for
+// first-run environments before migration 0017 has been applied.
+investmentsRouter.get('/chart-preferences', async (c) => {
+  const { data, error } = await createSupabase(c.env)
+    .from('investment_chart_preferences')
+    .select('preferences')
+    .eq('id', 'default')
+    .maybeSingle();
+  if (error) return c.json({ error: 'preferences_unavailable' }, 503);
+  if (!data?.preferences) return c.json({ error: 'preferences_not_saved' }, 404);
+  const preferences = parseChartPreferences(data?.preferences) ?? DEFAULT_CHART_PREFERENCES;
+  return c.json(preferences);
+});
+
+investmentsRouter.put('/chart-preferences', async (c) => {
+  const raw = await c.req.json().catch(() => null);
+  const preferences = parseChartPreferences(raw);
+  if (!preferences) return c.json({ error: 'invalid_preferences' }, 400);
+  const { error } = await createSupabase(c.env)
+    .from('investment_chart_preferences')
+    .upsert({ id: 'default', preferences, updated_at: new Date().toISOString() }, { onConflict: 'id' });
+  if (error) return c.json({ error: 'preferences_unavailable' }, 503);
+  return c.json(preferences);
+});
 
 async function fetchJson(url: string, timeoutMs = 5000): Promise<unknown | null> {
   const ctrl = new AbortController();
