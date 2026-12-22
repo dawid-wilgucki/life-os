@@ -36,6 +36,8 @@ export class InvestmentsService {
   readonly marketLoading = signal(false);
   readonly searchResults = signal<MarketSymbolSearchResult[]>([]);
   readonly searchLoading = signal(false);
+  readonly searchCompleted = signal(false);
+  readonly searchError = signal<string | null>(null);
   readonly saveStatus = signal<'saved' | 'saving' | 'local'>('local');
   readonly myfundSummary = signal<MyfundPortfolioSummary | null>(null);
   readonly myfundLoading = signal(false);
@@ -125,13 +127,24 @@ export class InvestmentsService {
   search(query: string): void {
     if (!query.trim()) {
       this.searchResults.set([]);
+      this.searchCompleted.set(false);
+      this.searchError.set(null);
       return;
     }
     this.searchLoading.set(true);
+    this.searchCompleted.set(false);
+    this.searchError.set(null);
     this.api.get<{ results: MarketSymbolSearchResult[] }>('/api/investments/market/search', { q: query.trim() })
       .pipe(finalize(() => this.searchLoading.set(false))).subscribe({
-      next: (value) => this.searchResults.set(value.results),
-      error: () => this.searchResults.set([]),
+      next: (value) => {
+        this.searchResults.set(value.results);
+        this.searchCompleted.set(true);
+      },
+      error: () => {
+        this.searchResults.set([]);
+        this.searchCompleted.set(true);
+        this.searchError.set('Nie udało się połączyć z wyszukiwarką symboli. Możesz dodać ticker ręcznie.');
+      },
     });
   }
 
@@ -149,6 +162,8 @@ export class InvestmentsService {
     }));
     this.savePreferences();
     this.searchResults.set([]);
+    this.searchCompleted.set(false);
+    this.searchError.set(null);
     this.loadSeries();
     return true;
   }

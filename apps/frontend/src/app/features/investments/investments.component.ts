@@ -17,8 +17,8 @@ import { PageBackgroundComponent } from '../../shared/page-background.component'
 
 const COLORS = ['#38bdf8', '#a78bfa', '#fbbf24', '#34d399', '#fb7185', '#2dd4bf', '#f472b6', '#60a5fa', '#c084fc', '#a3e635', '#fb923c', '#22d3ee', '#e879f9', '#4ade80', '#f87171'];
 const RANGES: Array<{ value: InvestmentRange; label: string }> = [
-  { value: '1m', label: '1M' }, { value: '3m', label: '3M' }, { value: '6m', label: '6M' },
-  { value: '1y', label: '1R' }, { value: '3y', label: '3L' }, { value: '5y', label: '5L' }, { value: 'max', label: 'Max' },
+  { value: '1m', label: '1 mies.' }, { value: '3m', label: '3 mies.' }, { value: '6m', label: '6 mies.' },
+  { value: '1y', label: '1 rok' }, { value: '3y', label: '3 lata' }, { value: '5y', label: '5 lat' }, { value: 'max', label: 'Max' },
 ];
 
 @Component({
@@ -96,61 +96,82 @@ const RANGES: Array<{ value: InvestmentRange; label: string }> = [
               <div class="text-xs text-slate-500">Do 15 aktywów · ustawienia zapisują się automatycznie</div>
             </div>
 
-            <div class="relative flex max-w-2xl flex-wrap gap-2">
-              <input class="lo-input min-w-48 flex-1" [(ngModel)]="query" (keyup.enter)="searchSymbols()"
-                placeholder="Wpisz ticker, np. IUSQ.DE" aria-label="Wyszukaj ticker" />
-              <button class="lo-btn" [disabled]="inv.searchLoading() || selectedSymbols().length >= 15" (click)="searchSymbols()">{{ inv.searchLoading() ? 'Szukam…' : 'Wyszukaj' }}</button>
-              <button class="lo-btn-ghost" [disabled]="selectedSymbols().length >= 15" (click)="addRawTicker()">Dodaj ticker</button>
+            <section class="rounded-xl bg-surface-900/45 p-3 sm:p-4">
+              <label class="mb-2 block text-sm font-medium" for="ticker-search">Dodaj ticker do wykresu</label>
+              <div class="relative flex max-w-3xl flex-wrap gap-2">
+                <input id="ticker-search" class="lo-input min-w-48 flex-1" [(ngModel)]="query" (keyup.enter)="searchSymbols()"
+                  placeholder="Np. IUSQ.DE, IWDA.L albo MSFT" aria-label="Wpisz ticker lub nazwę instrumentu" />
+                <button class="lo-btn" [disabled]="inv.searchLoading() || !query.trim() || selectedSymbols().length >= 15" (click)="searchSymbols()">{{ inv.searchLoading() ? 'Szukam…' : 'Znajdź ticker' }}</button>
+                <button class="lo-btn-ghost" [disabled]="!query.trim() || selectedSymbols().length >= 15" (click)="addRawTicker()">Dodaj symbol</button>
+              </div>
+              <p class="mt-2 text-xs text-slate-500">Wybierz wynik z giełdą i walutą. Jeśli wyszukiwarka go nie znajdzie, możesz dodać symbol ręcznie.</p>
               @if (inv.searchResults().length) {
-                <div class="absolute left-0 right-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-xl border border-surface-700 bg-surface-900 p-1 shadow-xl">
+                <div class="mt-2 max-h-72 max-w-3xl overflow-auto rounded-xl border border-surface-700 bg-surface-900 p-1 shadow-xl">
                   @for (result of inv.searchResults(); track result.symbol) {
-                    <button class="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left hover:bg-surface-800" (click)="chooseResult(result.symbol)">
+                    <button class="flex w-full flex-wrap items-center justify-between gap-1 rounded-lg px-3 py-2 text-left hover:bg-surface-800" (click)="chooseResult(result.symbol)">
                       <span><strong class="text-sm">{{ result.symbol }}</strong><span class="ml-2 text-sm text-slate-400">{{ result.name }}</span></span>
-                      <span class="text-xs text-slate-500">{{ result.exchange }} · {{ result.currency }}</span>
+                      <span class="text-xs text-slate-500">{{ result.exchange || 'Giełda niepodana' }} · {{ result.currency || 'Waluta niepodana' }}</span>
                     </button>
                   }
-                  <button class="w-full rounded-lg px-3 py-2 text-left text-xs text-sky-300 hover:bg-surface-800" (click)="addRawTicker()">Dodaj ticker „{{ query.trim().toUpperCase() }}”</button>
                 </div>
               }
-            </div>
+              @if (inv.searchCompleted() && !inv.searchResults().length && query.trim()) {
+                <div class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-700 px-3 py-2 text-sm">
+                  <span class="text-slate-400">{{ inv.searchError() ?? 'Nie znaleziono pasującego instrumentu.' }}</span>
+                </div>
+              }
+              @if (tickerMessage()) { <p class="mt-2 text-xs text-amber-300" role="status">{{ tickerMessage() }}</p> }
+            </section>
 
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <div class="flex flex-wrap gap-1 rounded-lg bg-surface-900/70 p-1">
+            <section class="space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <span class="text-sm font-medium text-slate-300">Zakres wykresu</span>
+                <div class="flex flex-wrap gap-1 rounded-lg bg-surface-900/70 p-1">
                 @for (range of ranges; track range.value) {
                   <button class="rounded-md px-3 py-1.5 text-xs" [class.bg-surface-700]="prefs().range === range.value && !prefs().customFrom"
                     [class.text-white]="prefs().range === range.value && !prefs().customFrom" [class.text-slate-400]="prefs().range !== range.value || prefs().customFrom"
                     (click)="setRange(range.value)">{{ range.label }}</button>
                 }
               </div>
-              <div class="flex flex-wrap items-center gap-2 text-xs">
-                <label class="text-slate-400">Od <input type="date" class="lo-input ml-1 w-36 py-1.5" [ngModel]="prefs().customFrom ?? ''" (ngModelChange)="customFrom.set($event)" /></label>
-                <label class="text-slate-400">Do <input type="date" class="lo-input ml-1 w-36 py-1.5" [ngModel]="prefs().customTo ?? ''" (ngModelChange)="customTo.set($event)" /></label>
-                <button class="lo-btn-ghost" (click)="applyCustomRange()">Ustaw daty</button>
               </div>
-            </div>
+              <details class="rounded-lg border border-white/5 px-3 py-2">
+                <summary class="cursor-pointer text-xs font-medium text-slate-400">Wybierz własne daty</summary>
+                <div class="mt-3 flex flex-wrap items-end gap-3">
+                  <label class="text-xs text-slate-400">Od<input type="date" class="lo-input mt-1 w-40" [ngModel]="prefs().customFrom ?? ''" (ngModelChange)="customFrom.set($event)" /></label>
+                  <label class="text-xs text-slate-400">Do<input type="date" class="lo-input mt-1 w-40" [ngModel]="prefs().customTo ?? ''" (ngModelChange)="customTo.set($event)" /></label>
+                  <button class="lo-btn-ghost" (click)="applyCustomRange()">Zastosuj zakres</button>
+                </div>
+              </details>
+            </section>
 
-            <div class="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/5 pt-3 text-xs">
-              <label class="flex items-center gap-2 text-slate-300"><input type="checkbox" [ngModel]="prefs().normalized" (ngModelChange)="setDisplay({ normalized: $event })" /> Porównaj od 100</label>
-              <label class="flex items-center gap-2 text-slate-300"><input type="checkbox" [ngModel]="prefs().showSma20" (ngModelChange)="setDisplay({ showSma20: $event })" /> Średnia 20 sesji</label>
-              <label class="flex items-center gap-2 text-slate-300"><input type="checkbox" [ngModel]="prefs().showSma50" (ngModelChange)="setDisplay({ showSma50: $event })" /> Średnia 50 sesji</label>
-              <label class="ml-auto flex items-center gap-2 text-slate-400">Typ
-                <select class="lo-input w-36 py-1.5" [ngModel]="prefs().chartType" (ngModelChange)="setDisplay({ chartType: $event })">
-                  <option value="line">Linia</option><option value="candlestick">Świece</option>
-                </select>
-              </label>
-              @if (prefs().chartType === 'candlestick' && (selectedSymbols().length > 1 || prefs().normalized || activePreset() === 'gold')) {
-                <span class="text-[11px] text-slate-500">Świece wymagają jednego aktywa z danymi OHLC w widoku ceny.</span>
-              }
-              <button class="lo-btn-ghost" (click)="downloadCsv()">Pobierz CSV</button>
-            </div>
+            <details class="rounded-lg border border-white/5 px-3 py-2">
+              <summary class="cursor-pointer text-xs font-medium text-slate-400">Ustawienia wykresu i narzędzia</summary>
+              <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-3 text-xs">
+                <label class="flex items-center gap-2 text-slate-300"><input type="checkbox" [ngModel]="prefs().normalized" (ngModelChange)="setDisplay({ normalized: $event })" /> Porównaj od 100</label>
+                <label class="flex items-center gap-2 text-slate-300"><input type="checkbox" [ngModel]="prefs().showSma20" (ngModelChange)="setDisplay({ showSma20: $event })" /> Średnia 20 sesji</label>
+                <label class="flex items-center gap-2 text-slate-300"><input type="checkbox" [ngModel]="prefs().showSma50" (ngModelChange)="setDisplay({ showSma50: $event })" /> Średnia 50 sesji</label>
+                <label class="flex items-center gap-2 text-slate-400">Typ wykresu
+                  <select class="lo-input w-36 py-1.5" [ngModel]="prefs().chartType" (ngModelChange)="setDisplay({ chartType: $event })">
+                    <option value="line">Linia</option><option value="candlestick">Świece</option>
+                  </select>
+                </label>
+                <button class="lo-btn-ghost" (click)="downloadCsv()">Pobierz CSV</button>
+                @if (prefs().chartType === 'candlestick' && (selectedSymbols().length > 1 || prefs().normalized || activePreset() === 'gold')) {
+                  <span class="text-[11px] text-slate-500">Świece działają dla jednego aktywa z danymi OHLC i wyłączonym porównaniem od 100.</span>
+                }
+              </div>
+            </details>
 
             @if (inv.marketLoading()) { <p class="py-2 text-sm text-slate-500">Pobieram notowania…</p> }
             @if (inv.market()?.errors?.length) {
               <div class="rounded-lg border border-amber-900/40 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">
-                Nie udało się pobrać: {{ errorLabels() }}. Pozostałe serie nadal są wyświetlane.
+                Nie udało się pobrać części notowań: {{ errorLabels() }}. Sprawdź symbol giełdowy (np. IUSQ.DE) albo usuń go z listy. Pozostałe serie nadal są wyświetlane.
               </div>
             }
             <div #chartHost class="h-[340px] w-full sm:h-[430px]" aria-label="Interaktywny wykres inwestycyjny"></div>
+            @if (!inv.marketLoading() && !(inv.market()?.series?.length) && inv.market()?.errors?.length) {
+              <div class="-mt-3 rounded-lg border border-white/5 bg-surface-900/40 px-3 py-2 text-sm text-slate-400">Nie ma danych do narysowania. Wyszukaj ticker, wybierz notowanie z właściwej giełdy lub dodaj poprawny symbol ręcznie.</div>
+            }
             @if (hoverDetails(); as hover) {
               <div class="flex flex-wrap gap-x-4 gap-y-1 rounded-lg bg-surface-900/50 px-3 py-2 text-xs">
                 <strong class="text-slate-400">{{ hover.date }}</strong>
@@ -213,6 +234,7 @@ export class InvestmentsComponent implements AfterViewInit, OnDestroy {
   readonly customTo = signal('');
   readonly momentumFrom = signal('');
   readonly momentumTo = signal('');
+  readonly tickerMessage = signal<string | null>(null);
   readonly hoverDetails = signal<{ date: string; values: Array<{ symbol: string; value: number; currency: string; color: string }> } | null>(null);
   readonly prefs = this.inv.preferences;
   readonly activePreset = () => this.prefs().activePreset;
@@ -277,9 +299,30 @@ export class InvestmentsComponent implements AfterViewInit, OnDestroy {
     this.renderChart();
   }
 
-  searchSymbols(): void { this.inv.search(this.query); }
-  chooseResult(symbol: string): void { if (this.inv.addSymbol(symbol)) this.query = ''; }
-  addRawTicker(): void { if (this.inv.addSymbol(this.query)) this.query = ''; }
+  searchSymbols(): void { this.tickerMessage.set(null); this.inv.search(this.query); }
+  chooseResult(symbol: string): void { this.addTicker(symbol); }
+  addRawTicker(): void { this.addTicker(this.query); }
+  private addTicker(value: string): void {
+    const symbol = value.trim().toUpperCase();
+    if (!symbol) return;
+    if (!/^[A-Z0-9^=._-]{1,24}$/.test(symbol)) {
+      this.tickerMessage.set('Nieprawidlowy symbol. Uzyj do 24 liter, cyfr lub znakow . _ - ^ =.');
+      return;
+    }
+    if (this.selectedSymbols().includes(symbol)) {
+      this.tickerMessage.set(`${symbol} jest juz na wykresie.`);
+      return;
+    }
+    if (this.selectedSymbols().length >= 15) {
+      this.tickerMessage.set('Mozesz porownac maksymalnie 15 aktywow naraz.');
+      return;
+    }
+    this.inv.addSymbol(symbol);
+    this.query = '';
+    this.inv.searchResults.set([]);
+    this.inv.searchCompleted.set(false);
+    this.tickerMessage.set(`${symbol} dodano. Jesli brak danych, sprawdz oznaczenie gieldy.`);
+  }
   reload(): void { if (this.activePreset() === 'portfolios') this.inv.loadMyfund(); else this.inv.loadSeries(); }
 
   selectedSymbols(): string[] { return this.prefs().selectedSymbols[this.activePreset()]; }
@@ -307,7 +350,17 @@ export class InvestmentsComponent implements AfterViewInit, OnDestroy {
     const sources = [...new Set((this.inv.market()?.series ?? []).map((series) => `${series.source} · ${series.unit ?? series.currency}`))];
     return sources.join('  |  ') || 'Brak załadowanych serii';
   }
-  errorLabels(): string { return (this.inv.market()?.errors ?? []).map((error) => `${error.symbol} (${error.error})`).join(', '); }
+  errorLabels(): string {
+    const labels: Record<string, string> = {
+      invalid_symbol: 'nieprawidlowy symbol', yahoo_no_data: 'brak notowan dla tego symbolu',
+      no_data_for_range: 'brak notowan w wybranym okresie', market_data_unavailable: 'dostawca notowan jest chwilowo niedostepny',
+      http_429: 'dostawca ograniczyl liczbe zapytan. Sprobuj ponownie za chwile',
+      http_401: 'dostawca odrzucil zapytanie. Sprobuj pozniej',
+      http_403: 'dostawca chwilowo blokuje dostep do notowan',
+      twelvedata_no_data: 'brak notowan dla tego symbolu',
+    };
+    return (this.inv.market()?.errors ?? []).map((error) => `${error.symbol}: ${labels[error.error] ?? 'nie udalo sie pobrac notowan'}`).join(', ');
+  }
 
   analysisRows(): Array<{ symbol: string; currency: string; unit?: string; last: number; change: number; drawdown: number }> {
     return (this.inv.market()?.series ?? []).map((series) => {
