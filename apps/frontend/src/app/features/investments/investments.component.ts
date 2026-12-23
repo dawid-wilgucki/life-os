@@ -10,7 +10,8 @@ import {
   type MouseEventParams,
   type Time,
 } from 'lightweight-charts';
-import type { GoldCheckResult, InvestmentPreset, InvestmentRange, MarketChartPoint, MarketChartSeries, MyfundPortfolioValue } from '@life-os/shared-types';
+import type { GoldCheckResult, InvestmentPreset, InvestmentRange, MarketChartSeries, MyfundPortfolioValue } from '@life-os/shared-types';
+import { GEM_STRATEGY_SYMBOLS, gemDecision, momentumRanking, type GemDecision, type MomentumRow } from './gem-rotation';
 import { InvestmentsService } from './investments.service';
 import { PortfolioAllocationComponent } from './portfolio-allocation.component';
 import { PageBackgroundComponent } from '../../shared/page-background.component';
@@ -201,12 +202,28 @@ const RANGES: Array<{ value: InvestmentRange; label: string }> = [
                 </div>
                 @if (gemRanking().length) {
                   <div class="overflow-x-auto"><table class="w-full text-sm">
-                    <thead class="text-left text-[11px] uppercase text-slate-500"><tr><th class="py-2">#</th><th>ETF</th><th>Okres danych</th><th class="text-right">Momentum</th></tr></thead>
+                    <thead class="text-left text-[11px] uppercase text-slate-500"><tr><th class="py-2">#</th><th>ETF</th><th>Mam teraz</th><th>Okres danych</th><th class="text-right">Momentum</th></tr></thead>
                     <tbody>@for (row of gemRanking(); track row.symbol; let i = $index) {
-                      <tr class="border-t border-white/5"><td class="py-2 text-slate-500">{{ i + 1 }}</td><td class="font-medium">{{ row.symbol }}</td><td class="text-xs text-slate-500">{{ row.from }} → {{ row.to }}</td><td class="text-right font-medium" [class.text-emerald-400]="row.return >= 0" [class.text-rose-400]="row.return < 0">{{ row.return | percent: '1.2-2' }}</td></tr>
+                      <tr class="border-t border-white/5"><td class="py-2 text-slate-500">{{ i + 1 }}</td><td class="font-medium">{{ row.symbol }}</td>
+                        <td>@if (inStrategy(row.symbol)) {
+                          <label class="inline-flex min-h-8 min-w-8 cursor-pointer items-center"><input type="radio" name="gem-holding" class="h-4 w-4 accent-sky-500" [checked]="prefs().gemHolding === row.symbol" (change)="inv.updatePreferences({ gemHolding: row.symbol })" [attr.aria-label]="'Mam teraz ' + row.symbol" /></label>
+                        } @else { <span class="text-xs text-slate-500">poza strategią</span> }</td>
+                        <td class="text-xs text-slate-500">{{ row.from }} → {{ row.to }}</td><td class="text-right font-medium" [class.text-emerald-400]="row.return >= 0" [class.text-rose-400]="row.return < 0">{{ row.return | percent: '1.2-2' }}</td></tr>
                     }</tbody>
                   </table></div>
-                } @else { <p class="text-sm text-slate-500">Brak wystarczających danych w wybranym zakresie.</p> }
+                }
+                @if (rotation(); as decision) {
+                  <div class="mt-3 rounded-lg border px-3 py-2 text-sm" role="status"
+                    [class]="decision.kind === 'rotate' ? 'border-amber-900/40 bg-amber-950/20 text-amber-200' : decision.kind === 'hold' ? 'border-emerald-900/40 bg-emerald-950/20 text-emerald-300' : 'border-surface-700 text-slate-400'">
+                    @switch (decision.kind) {
+                      @case ('rotate') { <strong>Rotacja:</strong> sprzedaj {{ decision.holding }} i kup {{ decision.leader }}. }
+                      @case ('hold') { <strong>Bez zmian:</strong> trzymaj {{ decision.leader }}, nadal prowadzi. }
+                      @case ('no-holding') { Prowadzi <strong>{{ decision.leader }}</strong>. Zaznacz w tabeli ETF, który masz teraz, aby zobaczyć decyzję. }
+                      @case ('incomplete') { Decyzja wymaga wszystkich ETF-ów strategii. Brakuje danych: <strong>{{ decision.missing.join(', ') }}</strong>. {{ incompleteHint(decision.missing) }} }
+                    }
+                    @if (decision.kind !== 'incomplete' && !isDefaultMomentumWindow()) { <span class="block text-xs text-slate-400">Liczone dla wybranych przez Ciebie dat, a nie domyślnego okna 12m–1m.</span> }
+                  </div>
+                }
               </section>
             }
 
@@ -420,17 +437,27 @@ export class InvestmentsComponent implements OnInit, OnDestroy {
     }).filter((row) => Number.isFinite(row.last));
   }
 
-  gemRanking(): Array<{ symbol: string; from: string; to: string; return: number }> {
-    const start = this.momentumFrom(); const end = this.momentumTo();
-    if (!start || !end || start >= end) return [];
-    return (this.inv.market()?.series ?? []).flatMap((series) => {
-      const startPoint = this.pointAtOrBefore(series, start);
-      const endPoint = this.pointAtOrBefore(series, end);
-      const startPrice = startPoint?.adjustedClose ?? startPoint?.close;
-      const endPrice = endPoint?.adjustedClose ?? endPoint?.close;
-      if (!startPoint || !endPoint || !startPrice || !endPrice) return [];
-      return [{ symbol: series.symbol, from: startPoint.date, to: endPoint.date, return: endPrice / startPrice - 1 }];
-    }).sort((a, b) => b.return - a.return);
+  gemRanking(): MomentumRow[] {
+    return momentumRanking(this.inv.market()?.series ?? [], this.momentumFrom(), this.momentumTo());
+  }
+
+  inStrategy(symbol: string): boolean { return GEM_STRATEGY_SYMBOLS.includes(symbol); }
+
+  /** Nothing until quotes have loaded, so that a decision never flashes up from partial data. */
+  rotation(): GemDecision | null {
+    return this.inv.market() && !this.inv.marketLoading() ? gemDecision(this.gemRanking(), this.prefs().gemHolding) : null;
+  }
+
+  incompleteHint(missing: string[]): string {
+    const removed = missing.filter((symbol) => !this.selectedSymbols().includes(symbol));
+    if (removed.length) return `Dodaj do wykresu: ${removed.join(', ')}.`;
+    if (this.inv.market()?.errors.some((error) => missing.includes(error.symbol))) return 'Spróbuj ponownie przyciskiem „Odśwież”.';
+    return 'Zakres wykresu nie obejmuje dat rankingu, wybierz „3 lata”.';
+  }
+
+  isDefaultMomentumWindow(): boolean {
+    const { from, to } = this.defaultMomentumWindow();
+    return this.momentumFrom() === from && this.momentumTo() === to;
   }
 
   resetMomentumWindow(): void { this.setDefaultMomentumDates(); }
@@ -549,16 +576,17 @@ export class InvestmentsComponent implements OnInit, OnDestroy {
     return `${time.year}-${String(time.month).padStart(2, '0')}-${String(time.day).padStart(2, '0')}`;
   }
 
-  private pointAtOrBefore(series: MarketChartSeries, date: string): MarketChartPoint | undefined {
-    let result: MarketChartPoint | undefined;
-    for (const point of series.points) if (point.date <= date) result = point; else break;
-    return result;
+  private defaultMomentumWindow(): { from: string; to: string } {
+    const firstOfMonth = (monthsAgo: number) => {
+      const now = new Date();
+      return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - monthsAgo, 1)).toISOString().slice(0, 10);
+    };
+    return { from: firstOfMonth(12), to: firstOfMonth(1) };
   }
 
   private setDefaultMomentumDates(): void {
-    const start = new Date(); start.setUTCDate(1); start.setUTCHours(0, 0, 0, 0); start.setUTCMonth(start.getUTCMonth() - 12);
-    const end = new Date(); end.setUTCDate(1); end.setUTCHours(0, 0, 0, 0); end.setUTCMonth(end.getUTCMonth() - 1);
-    this.momentumFrom.set(start.toISOString().slice(0, 10));
-    this.momentumTo.set(end.toISOString().slice(0, 10));
+    const { from, to } = this.defaultMomentumWindow();
+    this.momentumFrom.set(from);
+    this.momentumTo.set(to);
   }
 }

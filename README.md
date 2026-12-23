@@ -235,7 +235,7 @@ GET/POST /api/calendar/events · PATCH/DELETE /api/calendar/events/:id
 POST   /api/calendar/webhook
 GET/POST /api/inbox · PATCH /api/inbox/:id
 POST   /api/telegram/webhook
-GET    /api/investments/gold · /api/investments/gem
+GET    /api/investments/gold
 GET    /api/wardrobe · GET /api/wardrobe/photo/:name
 GET/POST /api/trips · POST /api/trips/import-email
 GET/POST /api/maintenance · PATCH /api/maintenance/:id

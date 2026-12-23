@@ -202,6 +202,8 @@ export interface InvestmentChartPreferences {
   customFrom?: IsoDate;
   customTo?: IsoDate;
   selectedSymbols: Record<InvestmentPreset, string[]>;
+  /** The strategy ETF the user holds now; the GEM ranking compares it with the leader. */
+  gemHolding?: string;
 }
 
 /** Contract for the deferred myfund integration; values will power its cards and pie chart. */
@@ -219,17 +221,6 @@ export interface MyfundPortfolioSummary {
   portfolios: MyfundPortfolioValue[];
   source: 'myfund' | null;
   errors?: Array<{ name: string; error: string }>;
-}
-
-export interface GemRankingEntry {
-  ticker: string;
-  score: number;
-}
-
-export interface GemStatus {
-  ranking: GemRankingEntry[];
-  currentHolding: string | null;
-  mock?: boolean;
 }
 
 // --- Gold on-demand check (port of gold-tracker /check) ---
@@ -257,24 +248,6 @@ export interface GoldCheckResult {
 
 export interface GoldAnalysisResult {
   analysis: string;
-}
-
-// --- GEM on-demand analysis (port of runGemStrategy) ---
-export interface GemMomentumEntry {
-  name: string;
-  /** % momentum (12m-1m). */
-  momentum: number;
-}
-
-export interface GemRunResult {
-  /** Posortowane malejąco po momentum. */
-  ranking: GemMomentumEntry[];
-  leader: string | null;
-  currentHolding: string | null;
-  /** leader !== currentHolding. */
-  rotate: boolean;
-  errorCount: number;
-  ts: IsoDateTime;
 }
 
 // ============================================================================
