@@ -1,5 +1,5 @@
 import { DecimalPipe, PercentPipe } from '@angular/common';
-import { AfterViewInit, Component, ElementRef, OnDestroy, ViewChild, effect, inject, signal } from '@angular/core';
+import { Component, ElementRef, OnDestroy, OnInit, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   CandlestickSeries,
@@ -165,12 +165,17 @@ const RANGES: Array<{ value: InvestmentRange; label: string }> = [
             @if (inv.marketLoading()) { <p class="py-2 text-sm text-slate-500">Pobieram notowania…</p> }
             @if (inv.market()?.errors?.length) {
               <div class="rounded-lg border border-amber-900/40 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">
-                Nie udało się pobrać części notowań: {{ errorLabels() }}. Sprawdź symbol giełdowy (np. IUSQ.DE) albo usuń go z listy. Pozostałe serie nadal są wyświetlane.
+                Nie udało się pobrać części notowań: {{ errorLabels() }}.
+                @if (hasSymbolError()) { Sprawdź symbol giełdowy (np. IUSQ.DE) albo usuń go z listy. }
+                @if (inv.market()?.series?.length) { Pozostałe serie nadal są wyświetlane. }
               </div>
+            }
+            @if (staleLabels(); as stale) {
+              <div class="rounded-lg border border-amber-900/40 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">Dostawca notowań chwilowo nie odpowiada. Pokazuję ostatnie zapisane dane: {{ stale }}.</div>
             }
             <div #chartHost class="h-[340px] w-full sm:h-[430px]" aria-label="Interaktywny wykres inwestycyjny"></div>
             @if (!inv.marketLoading() && !(inv.market()?.series?.length) && inv.market()?.errors?.length) {
-              <div class="-mt-3 rounded-lg border border-white/5 bg-surface-900/40 px-3 py-2 text-sm text-slate-400">Nie ma danych do narysowania. Wyszukaj ticker, wybierz notowanie z właściwej giełdy lub dodaj poprawny symbol ręcznie.</div>
+              <div class="-mt-3 rounded-lg border border-white/5 bg-surface-900/40 px-3 py-2 text-sm text-slate-400">Nie ma danych do narysowania. {{ hasSymbolError() ? 'Wyszukaj ticker, wybierz notowanie z właściwej giełdy lub dodaj poprawny symbol ręcznie.' : 'Spróbuj ponownie za chwilę przyciskiem „Odśwież”.' }}</div>
             }
             @if (hoverDetails(); as hover) {
               <div class="flex flex-wrap gap-x-4 gap-y-1 rounded-lg bg-surface-900/50 px-3 py-2 text-xs">
@@ -254,7 +259,7 @@ const RANGES: Array<{ value: InvestmentRange; label: string }> = [
     </main>
   `,
 })
-export class InvestmentsComponent implements AfterViewInit, OnDestroy {
+export class InvestmentsComponent implements OnInit, OnDestroy {
   readonly inv = inject(InvestmentsService);
   readonly ranges = RANGES;
   readonly presets: Array<{ value: InvestmentPreset; label: string }> = [
@@ -273,7 +278,8 @@ export class InvestmentsComponent implements AfterViewInit, OnDestroy {
   readonly activePreset = () => this.prefs().activePreset;
   query = '';
 
-  @ViewChild('chartHost') private chartHost?: ElementRef<HTMLDivElement>;
+  /** Present only while a chart preset is shown; the portfolios view has no chart. */
+  private readonly chartHost = viewChild<ElementRef<HTMLDivElement>>('chartHost');
   private chart: IChartApi | null = null;
   private resizeObserver?: ResizeObserver;
   private activeSeries: Array<ISeriesApi<'Line'> | ISeriesApi<'Candlestick'>> = [];
@@ -281,37 +287,35 @@ export class InvestmentsComponent implements AfterViewInit, OnDestroy {
   private crosshairHandler?: (param: MouseEventParams<Time>) => void;
 
   constructor() {
+    // The chart follows its host element, whichever way the preset was changed.
+    effect(() => {
+      const host = this.chartHost()?.nativeElement;
+      untracked(() => {
+        this.destroyChart();
+        if (host) this.initChart(host);
+      });
+    });
+    // renderChart() writes signals, which effects reject unless the call is untracked.
     effect(() => {
       this.inv.market();
       this.prefs();
-      this.renderChart();
+      untracked(() => this.renderChart());
     });
   }
 
-  ngAfterViewInit(): void {
-    this.inv.loadPreferences();
+  ngOnInit(): void {
     this.setDefaultMomentumDates();
-    queueMicrotask(() => {
-      if (this.activePreset() !== 'portfolios') this.inv.loadSeries();
-    });
-    this.initChart();
+    this.inv.loadPreferences();
   }
 
-  ngOnDestroy(): void {
-    this.resizeObserver?.disconnect();
-    this.chart?.remove();
-  }
+  ngOnDestroy(): void { this.destroyChart(); }
 
   selectPreset(preset: InvestmentPreset): void {
-    this.resizeObserver?.disconnect();
-    this.chart?.remove();
-    this.chart = null;
     const range = preset === 'gem' && ['1m', '3m', '6m', '1y'].includes(this.prefs().range) ? '3y' as InvestmentRange : this.prefs().range;
     this.inv.updatePreferences({ activePreset: preset, range });
     this.setDefaultMomentumDates();
     if (preset !== 'portfolios') this.inv.loadSeries();
     else this.inv.loadMyfund();
-    setTimeout(() => { if (preset !== 'portfolios') this.initChart(); }, 0);
   }
 
   setRange(range: InvestmentRange): void {
@@ -329,7 +333,6 @@ export class InvestmentsComponent implements AfterViewInit, OnDestroy {
 
   setDisplay(patch: { normalized?: boolean; showSma20?: boolean; showSma50?: boolean; chartType?: 'line' | 'candlestick' }): void {
     this.inv.updatePreferences(patch);
-    this.renderChart();
   }
 
   searchSymbols(): void { this.tickerMessage.set(null); this.inv.search(this.query); }
@@ -385,14 +388,20 @@ export class InvestmentsComponent implements AfterViewInit, OnDestroy {
   }
   errorLabels(): string {
     const labels: Record<string, string> = {
-      invalid_symbol: 'nieprawidlowy symbol', yahoo_no_data: 'brak notowan dla tego symbolu',
-      no_data_for_range: 'brak notowan w wybranym okresie', market_data_unavailable: 'dostawca notowan jest chwilowo niedostepny',
-      http_429: 'dostawca ograniczyl liczbe zapytan. Sprobuj ponownie za chwile',
-      http_401: 'dostawca odrzucil zapytanie. Sprobuj pozniej',
-      http_403: 'dostawca chwilowo blokuje dostep do notowan',
-      twelvedata_no_data: 'brak notowan dla tego symbolu',
+      invalid_symbol: 'nieprawidłowy symbol', http_404: 'nie ma takiego symbolu', yahoo_no_data: 'brak notowań dla tego symbolu',
+      no_data_for_range: 'brak notowań w wybranym okresie', market_data_unavailable: 'dostawca notowań jest chwilowo niedostępny',
+      http_429: 'dostawca chwilowo odrzuca zapytania',
+      http_401: 'dostawca odrzucił zapytanie',
+      http_403: 'dostawca chwilowo blokuje dostęp do notowań',
     };
-    return (this.inv.market()?.errors ?? []).map((error) => `${error.symbol}: ${labels[error.error] ?? 'nie udalo sie pobrac notowan'}`).join(', ');
+    return (this.inv.market()?.errors ?? []).map((error) => `${error.symbol}: ${labels[error.error] ?? 'nie udało się pobrać notowań'}`).join(', ');
+  }
+  /** Whether any failure can be fixed by correcting the ticker (as opposed to a provider outage). */
+  hasSymbolError(): boolean {
+    return (this.inv.market()?.errors ?? []).some((error) => ['invalid_symbol', 'http_404', 'yahoo_no_data'].includes(error.error));
+  }
+  staleLabels(): string {
+    return (this.inv.market()?.series ?? []).filter((series) => this.inv.market()?.stale?.includes(series.symbol)).map((series) => `${series.symbol} (do ${series.points.at(-1)!.date})`).join(', ');
   }
 
   analysisRows(): Array<{ symbol: string; currency: string; unit?: string; last: number; change: number; drawdown: number }> {
@@ -446,11 +455,19 @@ export class InvestmentsComponent implements AfterViewInit, OnDestroy {
     URL.revokeObjectURL(url);
   }
 
-  private initChart(): void {
-    if (!this.chartHost) return;
-    this.chart = createChart(this.chartHost.nativeElement, {
-      width: this.chartHost.nativeElement.clientWidth,
-      height: this.chartHost.nativeElement.clientHeight,
+  private destroyChart(): void {
+    this.resizeObserver?.disconnect();
+    this.chart?.remove();
+    this.chart = null;
+    this.activeSeries = [];
+    this.renderedSeries = [];
+    this.crosshairHandler = undefined;
+  }
+
+  private initChart(host: HTMLDivElement): void {
+    this.chart = createChart(host, {
+      width: host.clientWidth,
+      height: host.clientHeight,
       layout: { background: { color: 'transparent' }, textColor: '#94a3b8', attributionLogo: true },
       grid: { vertLines: { color: 'rgba(148,163,184,0.07)' }, horzLines: { color: 'rgba(148,163,184,0.07)' } },
       rightPriceScale: { borderColor: 'rgba(148,163,184,0.15)' },
@@ -461,7 +478,7 @@ export class InvestmentsComponent implements AfterViewInit, OnDestroy {
       const width = entries[0]?.contentRect.width;
       if (width && this.chart) this.chart.applyOptions({ width });
     });
-    this.resizeObserver.observe(this.chartHost.nativeElement);
+    this.resizeObserver.observe(host);
     this.renderChart();
   }
 

@@ -9,9 +9,11 @@ import type {
   MyfundPortfolioSummary,
   MarketSymbolSearchResult,
 } from '@life-os/shared-types';
-import { finalize } from 'rxjs';
+import { Subscription, catchError, finalize, from, map, mergeMap, of, toArray } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 
+/** Parallel symbol requests; gentle on the quote provider. */
+const MAX_PARALLEL_SERIES = 3;
 const STORAGE_KEY = 'life-os-investment-chart-preferences-v1';
 
 export const DEFAULT_CHART_PREFERENCES: InvestmentChartPreferences = {
@@ -32,6 +34,7 @@ export const DEFAULT_CHART_PREFERENCES: InvestmentChartPreferences = {
 @Injectable({ providedIn: 'root' })
 export class InvestmentsService {
   private api = inject(ApiService);
+  private seriesRequest?: Subscription;
 
   readonly preferences = signal<InvestmentChartPreferences>(this.readLocal());
   readonly market = signal<MarketChartResponse | null>(null);
@@ -48,7 +51,14 @@ export class InvestmentsService {
   readonly myfundSummary = signal<MyfundPortfolioSummary | null>(null);
   readonly myfundLoading = signal(false);
 
+  /**
+   * Shows the locally saved view at once, then switches if the server has a
+   * different one. Waiting for the server would leave the page empty whenever
+   * the preferences store is slow or down.
+   */
   loadPreferences(): void {
+    this.loadActivePreset();
+    const shown = this.dataKey();
     this.api.get<InvestmentChartPreferences>('/api/investments/chart-preferences').subscribe({
       next: (value) => {
         const loaded = value.activePreset === 'gem' && ['1m', '3m', '6m', '1y'].includes(value.range)
@@ -57,11 +67,21 @@ export class InvestmentsService {
         this.preferences.set(loaded);
         this.writeLocal(loaded);
         this.saveStatus.set('saved');
-        if (loaded.activePreset !== 'portfolios') this.loadSeries();
-        else this.loadMyfund();
+        if (this.dataKey() !== shown) this.loadActivePreset();
       },
       error: () => this.saveStatus.set('local'),
     });
+  }
+
+  /** Everything that decides which data is fetched, as opposed to how it is drawn. */
+  private dataKey(): string {
+    const prefs = this.preferences();
+    return JSON.stringify([prefs.activePreset, prefs.range, prefs.customFrom, prefs.customTo, prefs.selectedSymbols[prefs.activePreset]]);
+  }
+
+  private loadActivePreset(): void {
+    if (this.preferences().activePreset === 'portfolios') this.loadMyfund();
+    else this.loadSeries();
   }
 
   savePreferences(): void {
@@ -94,6 +114,8 @@ export class InvestmentsService {
   }
 
   loadSeries(): void {
+    // A slower answer for the previous preset or range must not replace the current one.
+    this.seriesRequest?.unsubscribe();
     const prefs = this.preferences();
     const symbols = prefs.selectedSymbols[prefs.activePreset];
     if (!symbols.length) {
@@ -101,17 +123,30 @@ export class InvestmentsService {
       return;
     }
     this.marketLoading.set(true);
-    this.api.get<MarketChartResponse>('/api/investments/market/series', {
-      symbols: symbols.join(','),
+    const params = {
       range: prefs.range,
       ...(prefs.customFrom ? { from: prefs.customFrom } : {}),
       ...(prefs.customTo ? { to: prefs.customTo } : {}),
-    }).pipe(finalize(() => this.marketLoading.set(false))).subscribe({
-      next: (value) => this.market.set(value),
-      error: (error) => {
-        const body = error?.error as { errors?: MarketChartResponse['errors']; error?: string } | undefined;
-        this.market.set({ series: [], errors: body?.errors ?? symbols.map((symbol) => ({ symbol, error: body?.error ?? 'market_data_unavailable' })) });
-      },
+    };
+    // One request per symbol keeps each Worker call within the free plan's CPU limit.
+    this.seriesRequest = from(symbols).pipe(
+      mergeMap((symbol) => this.api.get<MarketChartResponse>('/api/investments/market/series', { symbols: symbol, ...params }).pipe(
+        catchError((error) => {
+          const body = error?.error as { errors?: MarketChartResponse['errors']; error?: string } | undefined;
+          return of<MarketChartResponse>({ series: [], errors: body?.errors ?? [{ symbol, error: body?.error ?? 'market_data_unavailable' }] });
+        }),
+        map((response) => ({ symbol, response })),
+      ), MAX_PARALLEL_SERIES),
+      toArray(),
+      finalize(() => this.marketLoading.set(false)),
+    ).subscribe((parts) => {
+      // Answers arrive in any order; colours and rows follow the user's list.
+      const responses = parts.sort((a, b) => symbols.indexOf(a.symbol) - symbols.indexOf(b.symbol)).map((part) => part.response);
+      this.market.set({
+        series: responses.flatMap((response) => response.series),
+        errors: responses.flatMap((response) => response.errors),
+        stale: responses.flatMap((response) => response.stale ?? []),
+      });
     });
   }
 

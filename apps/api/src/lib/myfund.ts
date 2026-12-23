@@ -33,7 +33,7 @@ function parseDate(value?: string): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-async function fetchPortfolio(name: string, apiKey: string): Promise<MyfundPortfolioValue> {
+export async function fetchPortfolio(name: string, apiKey: string): Promise<MyfundPortfolioValue> {
   const url = new URL(API_BASE);
   url.searchParams.set('portfel', name);
   url.searchParams.set('apiKey', apiKey);
@@ -49,8 +49,9 @@ async function fetchPortfolio(name: string, apiKey: string): Promise<MyfundPortf
     const portfolio = result.portfel;
     const value = parseAmount(portfolio?.wartosc);
     const currency = portfolio?.waluta?.trim().toUpperCase();
-    if (!portfolio?.nazwa || value == null || !currency) throw new Error('invalid_portfolio_response');
-    return { name: portfolio.nazwa, value, currency, asOf: parseDate(portfolio.data), valuePln: currency === 'PLN' ? value : null };
+    if (value == null || !currency) throw new Error('invalid_portfolio_response');
+    // myfund reports nazwa = "Cały Portfel" for every portfolio, so use the name we asked for.
+    return { name, value, currency, asOf: parseDate(portfolio?.data), valuePln: currency === 'PLN' ? value : null };
   } finally {
     clearTimeout(timer);
   }

@@ -13,7 +13,8 @@
     "build": "npm run build --workspaces --if-present",
     "build:web": "npm run build --workspace @life-os/frontend",
     "deploy:api": "npm run deploy --workspace @life-os/api",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspace @life-os/api"
   },
   "engines": {
     "node": ">=20"

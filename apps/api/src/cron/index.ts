@@ -4,40 +4,56 @@ import { remindSubscriptions } from './subscriptions';
 import { cronFetchJobOffers } from './job-search';
 import { pollShelly } from './shelly';
 
-/** Current hour (0-23) in Europe/Warsaw, DST-aware. */
-function warsawHour(): number {
+/** These must match `[triggers].crons` in wrangler.toml exactly. */
+export const DAILY_CRON = '0 6-8 * * *';
+export const SHELLY_CRON = '*/15 * * * *';
+
+export type ScheduledJob = 'maintenance' | 'job-search' | 'subscriptions' | 'shelly';
+
+/** Hour (0-23) in Europe/Warsaw, DST-aware. */
+function warsawHour(date: Date): number {
   return Number(
     new Intl.DateTimeFormat('en-GB', {
       timeZone: 'Europe/Warsaw',
       hour: '2-digit',
       hour12: false,
-    }).format(new Date()),
+    }).format(date),
   );
 }
 
 /**
- * Dispatch scheduled work by which cron trigger fired (all times UTC).
- *   "0 6 * * *"        -> morning maintenance reminders
- *                         + job-search fetch when Warsaw hour = 8 (CEST / summer)
- *   "0 7 * * *"        -> job-search fetch when Warsaw hour = 8 (CET / winter)
- *   "0 8 * * *"        -> subscription renewal reminders
- *   every 15 min       -> Shelly devices: snapshot, alerts, cloud-history backfill
+ * Which jobs a trigger runs. One daily trigger covers several hours (UTC) to
+ * stay within the account-wide cron limit:
+ *   06:00 -> maintenance reminders
+ *   06:00 or 07:00, whichever is 08:00 in Warsaw -> job-search fetch
+ *   08:00 -> subscription renewal reminders
  */
-export async function handleScheduled(cron: string, env: Env): Promise<void> {
-  if (cron === '0 6 * * *') {
-    await remindMaintenance(env);
-    if (warsawHour() === 8) await cronFetchJobOffers(env); // CEST: 06:00 UTC = 08:00 Warsaw
-    return;
-  }
-  if (cron === '0 7 * * *') {
-    if (warsawHour() === 8) await cronFetchJobOffers(env); // CET:  07:00 UTC = 08:00 Warsaw
-    return;
-  }
-  if (cron === '0 8 * * *') {
-    await remindSubscriptions(env);
-    return;
-  }
-  if (cron === '*/15 * * * *') {
-    await pollShelly(env);
+export function jobsFor(cron: string, scheduledTime: number): ScheduledJob[] {
+  if (cron === SHELLY_CRON) return ['shelly'];
+  if (cron !== DAILY_CRON) return [];
+  const date = new Date(scheduledTime);
+  const jobs: ScheduledJob[] = [];
+  if (date.getUTCHours() === 6) jobs.push('maintenance');
+  if (warsawHour(date) === 8) jobs.push('job-search');
+  if (date.getUTCHours() === 8) jobs.push('subscriptions');
+  return jobs;
+}
+
+const RUNNERS: Record<ScheduledJob, (env: Env) => Promise<void>> = {
+  maintenance: remindMaintenance,
+  'job-search': cronFetchJobOffers,
+  subscriptions: remindSubscriptions,
+  shelly: pollShelly,
+};
+
+export async function handleScheduled(
+  controller: Pick<ScheduledController, 'cron' | 'scheduledTime'>,
+  env: Env,
+): Promise<void> {
+  const jobs = jobsFor(controller.cron, controller.scheduledTime);
+  if (!jobs.length) console.warn(`[cron] no job for trigger "${controller.cron}"`);
+  for (const job of jobs) {
+    // One failing job must not cancel the others sharing its trigger.
+    await RUNNERS[job](env).catch((error) => console.error(`[cron:${job}] failed`, error));
   }
 }
