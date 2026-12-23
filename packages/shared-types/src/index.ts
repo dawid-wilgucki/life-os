@@ -180,6 +180,8 @@ export interface MarketChartSeries {
 export interface MarketChartResponse {
   series: MarketChartSeries[];
   errors: Array<{ symbol: string; error: string }>;
+  /** Symbols served from the last successful fetch because the provider is failing right now. */
+  stale?: string[];
 }
 
 export interface MarketSymbolSearchResult {

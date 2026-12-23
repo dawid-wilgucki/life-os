@@ -143,12 +143,11 @@ npm run deploy:api
 ```
 
 The cron triggers in `wrangler.toml` (UTC) drive the scheduled work — no extra
-setup. Workers Free allows 5 per account; 4 are used:
+setup. Workers Free allows 5 per account (shared by all Workers on it); 2 are used:
 
 | Cron           | Work                                                            |
 | -------------- | --------------------------------------------------------------- |
-| `0 6`, `0 7`   | maintenance reminders + job-search fetch at 08:00 Warsaw (DST)  |
-| `0 8`          | subscription renewal reminders                                  |
+| `0 6-8 * * *`  | 06 UTC maintenance, 08:00 Warsaw job search, 08 UTC subscriptions |
 | `*/15 * * * *` | Shelly devices: snapshot, alerts, cloud-history backfill        |
 
 ### Frontend (apps/frontend → Cloudflare Pages)

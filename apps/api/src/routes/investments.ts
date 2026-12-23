@@ -12,7 +12,7 @@ import { requireAuth } from '../middleware/auth';
 import { checkGold } from '../lib/gold';
 import { runGemMomentum } from '../lib/gem';
 import { geminiGenerate } from '../lib/gemini';
-import { fetchMarketSeries, searchMarketSymbols } from '../lib/market-data';
+import { marketSeriesBody, searchMarketSymbols } from '../lib/market-data';
 import { createSupabase } from '../lib/supabase';
 import { fetchMyfundPortfolios } from '../lib/myfund';
 import type { InvestmentChartPreferences, InvestmentRange, InvestmentPreset } from '@life-os/shared-types';
@@ -76,20 +76,12 @@ investmentsRouter.get('/market/series', async (c) => {
     return c.json({ error: 'invalid_date_range' }, 400);
   }
 
-  const cache = caches.default;
-  const cacheRequest = new Request(c.req.url, { method: 'GET' });
-  const cached = await cache.match(cacheRequest);
-  if (cached) return cached;
-
-  const results = await Promise.allSettled(symbols.map((symbol) => fetchMarketSeries(symbol, range, c.env, from, to)));
-  const series = results.flatMap((result) => result.status === 'fulfilled' && result.value.points.length ? [result.value] : []);
-  const errors = results.flatMap((result, index) => result.status === 'rejected' || (result.status === 'fulfilled' && result.value.points.length === 0)
-    ? [{ symbol: symbols[index], error: result.status === 'rejected' ? (result.reason instanceof Error ? result.reason.message : 'market_data_unavailable') : 'no_data_for_range' }]
-    : []);
-  const response = c.json({ series, errors }, series.length ? 200 : 502);
-  response.headers.set('Cache-Control', 'public, max-age=60, s-maxage=900');
-  if (series.length) c.executionCtx.waitUntil(cache.put(cacheRequest, response.clone()));
-  return response;
+  const { body, ok } = await marketSeriesBody(symbols, range, c.env, from, to);
+  // Provider data is cached in KV per symbol; the browser may reuse this response briefly.
+  return c.body(body, ok ? 200 : 502, {
+    'Content-Type': 'application/json',
+    'Cache-Control': ok ? 'private, max-age=60' : 'no-store',
+  });
 });
 
 // GET /market/search?q=IUSQ

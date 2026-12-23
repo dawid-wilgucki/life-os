@@ -17,9 +17,11 @@ binding = "TOKENS"
 id = "4a74d2527203487fbca725ce83b0a159"
 
 # Cron triggers (UTC; the handler gates by Europe/Warsaw hour where needed).
-# Free plan: max 5 cron triggers per account — 4 used, 1 spare.
-#   0 6 / 0 7 -> maintenance reminders + job-search fetch (08:00 Warsaw, DST-aware)
-#   0 8       -> subscription reminders
+# Free plan: max 5 cron triggers per account, SHARED with the other Workers on it.
+# Exceeding it fails the deploy after the code upload and leaves the old schedule
+# running, so keep this list short: add an hour to an existing trigger instead.
+#   0 6-8     -> 06 UTC maintenance reminders, 06/07 UTC job-search fetch (08:00 Warsaw,
+#                DST-aware), 08 UTC subscription reminders
 #   */15      -> Shelly devices (snapshot, alerts, cloud-history backfill)
 # Secrets not listed here are set via `wrangler secret put` and locally in .dev.vars.
 # GEMINI_API_KEY — Google AI Studio key (https://aistudio.google.com/app/apikey)
@@ -32,4 +34,4 @@ id = "4a74d2527203487fbca725ce83b0a159"
 # Optional secret: MYFUND_API_KEY (read-only access to the configured portfolio values).
 
 [triggers]
-crons = ["0 6 * * *", "0 7 * * *", "0 8 * * *", "*/15 * * * *"]
+crons = ["0 6-8 * * *", "*/15 * * * *"]

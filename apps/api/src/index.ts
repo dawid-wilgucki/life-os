@@ -78,7 +78,7 @@ app.onError((err, c) => {
 const handler: ExportedHandler<Env> = {
   fetch: (req, env, ctx) => app.fetch(req, env, ctx),
   scheduled: async (controller, env, ctx) => {
-    ctx.waitUntil(handleScheduled(controller.cron, env));
+    ctx.waitUntil(handleScheduled(controller, env));
   },
 };
 

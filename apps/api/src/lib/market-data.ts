@@ -1,6 +1,7 @@
 import type {
   InvestmentRange,
   MarketChartPoint,
+  MarketChartResponse,
   MarketChartSeries,
   MarketSymbolSearchResult,
 } from '@life-os/shared-types';
@@ -8,6 +9,18 @@ import type { Env } from '../types';
 
 const GOLD_SYMBOL = 'GOLD_PLN';
 const ALLOWED_SYMBOL = /^[A-Z0-9^=._-]{1,24}$/i;
+/** Yahoo answers HTTP 429 to requests without a browser-like User-Agent, however few there are. */
+const BROWSER_USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
+const YAHOO_HOSTS = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'];
+/** First gold quote published by NBP's API. */
+const NBP_FIRST_QUOTE = '2013-01-02';
+/** NBP rejects gold windows longer than 367 days. */
+const NBP_WINDOW_DAYS = 360;
+/** Cached history is served as-is for this long, then refreshed. */
+const CACHE_FRESH_MS = 6 * 3600 * 1000;
+/** ...and kept this long as a fallback for provider outages. */
+const CACHE_KEEP_SECONDS = 7 * 24 * 3600;
 const PERIOD_MONTHS: Record<InvestmentRange, number | null> = {
   '1m': 1,
   '3m': 3,
@@ -43,11 +56,11 @@ function startForRange(range: InvestmentRange): string {
   return dateOnly(date);
 }
 
-async function fetchJson(url: string, timeoutMs = 9000): Promise<unknown> {
+async function fetchJson(url: string, headers: Record<string, string> = {}, timeoutMs = 9000): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
+    const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json', ...headers } });
     if (!response.ok) throw new Error(`http_${response.status}`);
     return await response.json();
   } finally {
@@ -55,21 +68,41 @@ async function fetchJson(url: string, timeoutMs = 9000): Promise<unknown> {
   }
 }
 
+/** Yahoo sends float32 noise (127.45999908447266); trimming it halves the payload. */
+function round(value: number | null | undefined): number | null {
+  return value == null ? null : Math.round(value * 1e5) / 1e5;
+}
+
+/** GET a Yahoo path, trying the second host when the first is throttled, down or times out. */
+async function fetchYahooJson(path: string): Promise<unknown> {
+  let lastError: unknown;
+  for (const host of YAHOO_HOSTS) {
+    try {
+      return await fetchJson(`https://${host}${path}`, { 'User-Agent': BROWSER_USER_AGENT });
+    } catch (error) {
+      lastError = error;
+      const status = /^http_(\d+)$/.exec(error instanceof Error ? error.message : '')?.[1];
+      // A definite client error (e.g. 404 for an unknown symbol) will not change on another host.
+      if (status && status !== '429' && Number(status) < 500) break;
+    }
+  }
+  throw lastError;
+}
+
 function validDatePoint(date: string, close: number): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(close) && close > 0;
 }
 
-async function fetchGold(range: InvestmentRange, from?: string, to?: string): Promise<MarketChartSeries> {
-  const requestedStart = from ?? (range === 'max' ? '2013-01-02' : startForRange(range));
-  const start = requestedStart < '2013-01-02' ? '2013-01-02' : requestedStart;
-  const end = to ?? dateOnly(new Date());
+async function fetchGold(range: InvestmentRange): Promise<MarketChartSeries> {
+  const requestedStart = startForRange(range);
+  const start = requestedStart < NBP_FIRST_QUOTE ? NBP_FIRST_QUOTE : requestedStart;
+  const end = dateOnly(new Date());
   const points: MarketChartPoint[] = [];
   let cursor = new Date(`${start}T00:00:00Z`);
 
-  // NBP caps date windows; keep each request comfortably below the documented limit.
   while (dateOnly(cursor) <= end) {
     const windowEnd = new Date(cursor);
-    windowEnd.setUTCDate(windowEnd.getUTCDate() + 89);
+    windowEnd.setUTCDate(windowEnd.getUTCDate() + NBP_WINDOW_DAYS - 1);
     const to = dateOnly(windowEnd) < end ? dateOnly(windowEnd) : end;
     const from = dateOnly(cursor);
     const url = `https://api.nbp.pl/api/cenyzlota/${from}/${to}/?format=json`;
@@ -106,22 +139,24 @@ function parseTwelveData(symbol: string, raw: unknown): MarketChartSeries {
   return { symbol, name: data.meta?.name ?? data.meta?.symbol ?? symbol, currency: data.meta?.currency ?? 'USD', source: 'Twelve Data', delayed: true, points };
 }
 
-async function fetchTwelveData(symbol: string, env: Env, range: InvestmentRange, from?: string, to?: string): Promise<MarketChartSeries> {
+async function fetchTwelveData(symbol: string, env: Env, range: InvestmentRange): Promise<MarketChartSeries> {
   if (!env.TWELVE_DATA_API_KEY) throw new Error('twelvedata_not_configured');
   const url = new URL('https://api.twelvedata.com/time_series');
   url.searchParams.set('symbol', symbol);
   url.searchParams.set('interval', '1day');
   url.searchParams.set('outputsize', '5000');
-  url.searchParams.set('start_date', from ?? startForRange(range));
-  if (to) url.searchParams.set('end_date', to);
+  url.searchParams.set('start_date', startForRange(range));
   url.searchParams.set('apikey', env.TWELVE_DATA_API_KEY);
   return parseTwelveData(symbol, await fetchJson(url.toString()));
 }
 
 async function fetchYahoo(symbol: string, range: InvestmentRange): Promise<MarketChartSeries> {
-  const yahooRange: Record<InvestmentRange, string> = { '1m': '1mo', '3m': '3mo', '6m': '6mo', '1y': '1y', '3y': '5y', '5y': '5y', max: 'max' };
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range === 'max' ? 'max' : yahooRange[range]}&interval=1d&events=div%2Csplits&includeAdjustedClose=true`;
-  const raw = (await fetchJson(url)) as YahooChartResponse;
+  // Explicit dates, because `range=max` silently degrades to monthly candles.
+  const period1 = Date.parse(`${startForRange(range)}T00:00:00Z`) / 1000;
+  const period2 = Math.floor(Date.now() / 1000);
+  const raw = (await fetchYahooJson(
+    `/v8/finance/chart/${encodeURIComponent(symbol)}?period1=${period1}&period2=${period2}&interval=1d&events=div%2Csplits&includeAdjustedClose=true`,
+  )) as YahooChartResponse;
   const result = raw.chart?.result?.[0];
   const timestamps = result?.timestamp;
   const quote = result?.indicators?.quote?.[0];
@@ -132,11 +167,11 @@ async function fetchYahoo(symbol: string, range: InvestmentRange): Promise<Marke
     if (close == null || !Number.isFinite(close) || close <= 0) return null;
     return {
       date: dateOnly(new Date(stamp * 1000)),
-      open: quote.open?.[i] ?? null,
-      high: quote.high?.[i] ?? null,
-      low: quote.low?.[i] ?? null,
-      close,
-      adjustedClose: adjusted?.[i] ?? null,
+      open: round(quote.open?.[i]),
+      high: round(quote.high?.[i]),
+      low: round(quote.low?.[i]),
+      close: round(close)!,
+      adjustedClose: round(adjusted?.[i]),
       volume: quote.volume?.[i] ?? null,
     };
   }).filter((row): row is MarketChartPoint => row !== null).sort((a, b) => a.date.localeCompare(b.date));
@@ -151,25 +186,90 @@ async function fetchYahoo(symbol: string, range: InvestmentRange): Promise<Marke
   };
 }
 
-export async function fetchMarketSeries(symbol: string, range: InvestmentRange, env: Env, from?: string, to?: string): Promise<MarketChartSeries> {
-  const normalized = symbol.trim().toUpperCase();
-  if (!ALLOWED_SYMBOL.test(normalized)) throw new Error('invalid_symbol');
-  if (normalized === GOLD_SYMBOL) return fetchGold(range, from, to);
-
+/** Full history for `range` from whichever provider has it. */
+async function fetchFromProviders(symbol: string, range: InvestmentRange, env: Env): Promise<MarketChartSeries> {
+  if (symbol === GOLD_SYMBOL) return fetchGold(range);
   if (env.TWELVE_DATA_API_KEY) {
     try {
-      const series = await fetchTwelveData(normalized, env, range, from, to);
-      const cutoff = from ?? startForRange(range);
-      series.points = series.points.filter((point) => point.date >= cutoff && (!to || point.date <= to));
-      if (series.points.length) return series;
+      return await fetchTwelveData(symbol, env, range);
     } catch {
       // Basic plans may not cover a selected European listing; Yahoo is the fallback.
     }
   }
-  const series = await fetchYahoo(normalized, from ? 'max' : range);
-  const cutoff = from ?? startForRange(range);
-  series.points = series.points.filter((point) => point.date >= cutoff && (!to || point.date <= to));
-  return series;
+  return fetchYahoo(symbol, range);
+}
+
+/** A serialized MarketChartSeries, kept as text so cache hits cost no JSON work. */
+interface SeriesJson {
+  json: string;
+  /** Older than CACHE_FRESH_MS, returned only because the provider is failing. */
+  stale: boolean;
+}
+
+/** Provider history through KV; an outage falls back to the last stored copy. */
+async function loadHistory(symbol: string, range: InvestmentRange, env: Env): Promise<SeriesJson> {
+  const key = `market:v1:${symbol}:${range}`;
+  const cached = await env.TOKENS.getWithMetadata<{ fetchedAt: number }>(key).catch(() => null);
+  if (cached?.value && Date.now() - (cached.metadata?.fetchedAt ?? 0) < CACHE_FRESH_MS) {
+    return { json: cached.value, stale: false };
+  }
+  try {
+    const json = JSON.stringify(await fetchFromProviders(symbol, range, env));
+    // A failed cache write (e.g. the daily KV quota) must not hide data we already have.
+    await env.TOKENS.put(key, json, { expirationTtl: CACHE_KEEP_SECONDS, metadata: { fetchedAt: Date.now() } })
+      .catch((error) => console.warn('market cache write failed', String(error)));
+    return { json, stale: false };
+  } catch (error) {
+    if (cached?.value) return { json: cached.value, stale: true };
+    throw error;
+  }
+}
+
+/** Shortest preset range that reaches back to `from`. */
+function rangeCovering(from: string): InvestmentRange {
+  const ranges = Object.keys(PERIOD_MONTHS) as InvestmentRange[];
+  return ranges.find((range) => startForRange(range) <= from) ?? 'max';
+}
+
+async function loadSeries(symbol: string, range: InvestmentRange, env: Env, from?: string, to?: string): Promise<SeriesJson> {
+  if (!ALLOWED_SYMBOL.test(symbol)) throw new Error('invalid_symbol');
+  const history = await loadHistory(symbol, from ? rangeCovering(from) : range, env);
+  if (!from && !to) return history;
+
+  const series = JSON.parse(history.json) as MarketChartSeries;
+  const points = series.points.filter((point) => (!from || point.date >= from) && (!to || point.date <= to));
+  if (!points.length) throw new Error('no_data_for_range');
+  return { json: JSON.stringify({ ...series, points }), stale: history.stale };
+}
+
+/**
+ * Serialized MarketChartResponse for the given symbols; one failing symbol does
+ * not affect the others. Workers Free allows 10 ms of CPU per request and one
+ * uncached symbol takes a good part of it, so the SPA asks for one at a time.
+ */
+export async function marketSeriesBody(
+  symbols: string[],
+  range: InvestmentRange,
+  env: Env,
+  from?: string,
+  to?: string,
+): Promise<{ body: string; ok: boolean }> {
+  const series: string[] = [];
+  const stale: string[] = [];
+  const errors: MarketChartResponse['errors'] = [];
+  for (const symbol of symbols) {
+    try {
+      const result = await loadSeries(symbol, range, env, from, to);
+      series.push(result.json);
+      if (result.stale) stale.push(symbol);
+    } catch (error) {
+      errors.push({ symbol, error: error instanceof Error ? error.message : 'market_data_unavailable' });
+    }
+  }
+  return {
+    body: `{"series":[${series.join(',')}],"errors":${JSON.stringify(errors)},"stale":${JSON.stringify(stale)}}`,
+    ok: series.length > 0,
+  };
 }
 
 export async function searchMarketSymbols(query: string, env: Env): Promise<MarketSymbolSearchResult[]> {
@@ -187,11 +287,8 @@ export async function searchMarketSymbols(query: string, env: Env): Promise<Mark
     }
   }
   if (out.length < 8) {
-    const url = new URL('https://query1.finance.yahoo.com/v1/finance/search');
-    url.searchParams.set('q', q);
-    url.searchParams.set('quotesCount', '8');
-    url.searchParams.set('newsCount', '0');
-    const raw = await fetchJson(url.toString()).catch(() => null) as { quotes?: Array<Record<string, string>> } | null;
+    const params = new URLSearchParams({ q, quotesCount: '8', newsCount: '0' });
+    const raw = await fetchYahooJson(`/v1/finance/search?${params}`).catch(() => null) as { quotes?: Array<Record<string, string>> } | null;
     for (const row of raw?.quotes ?? []) {
       if (!row.symbol || out.some((item) => item.symbol.toUpperCase() === row.symbol.toUpperCase())) continue;
       out.push({ symbol: row.symbol, name: row.longname ?? row.shortname ?? row.symbol, exchange: row.exchange ?? row.exchDisp ?? '', currency: row.currency ?? '', source: 'Yahoo Finance' });

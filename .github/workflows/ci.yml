@@ -22,5 +22,8 @@ jobs:
       - name: Typecheck (all workspaces)
         run: npm run typecheck
 
+      - name: Test
+        run: npm run test
+
       - name: Build frontend
         run: npm run build:web
