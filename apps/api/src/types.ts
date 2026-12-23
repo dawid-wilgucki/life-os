@@ -36,6 +36,8 @@ export interface Env {
   TWELVE_DATA_API_KEY?: string;
   /** myfund.pl read-only API key. Keep it in Worker secrets only. */
   MYFUND_API_KEY?: string;
+  /** myfund portfolio names as a JSON array. Private, so they stay out of this public repository. */
+  MYFUND_PORTFOLIOS?: string;
 }
 
 /** Per-request values set by middleware and read by route handlers. */

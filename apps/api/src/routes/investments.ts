@@ -7,7 +7,7 @@ import type {
 } from '@life-os/shared-types';
 import type { AppContext } from '../types';
 import { requireAuth } from '../middleware/auth';
-import { checkGold } from '../lib/gold';
+import { GoldOffersUnavailableError, checkGold } from '../lib/gold';
 import { geminiGenerate } from '../lib/gemini';
 import { marketSeriesBody, searchMarketSymbols } from '../lib/market-data';
 import { createSupabase } from '../lib/supabase';
@@ -167,8 +167,13 @@ investmentsRouter.post('/gold/check', async (c) => {
       ? Number(body.maxPremium)
       : null;
 
-  const result: GoldCheckResult = await checkGold(maxPrice, maxPremium);
-  return c.json(result);
+  try {
+    const result: GoldCheckResult = await checkGold(maxPrice, maxPremium);
+    return c.json(result);
+  } catch (error) {
+    if (error instanceof GoldOffersUnavailableError) return c.json({ error: 'gold_offers_unavailable' }, 502);
+    throw error;
+  }
 });
 
 // POST /api/investments/gold/analyze — Gemini analysis of NumiTracker offers.
