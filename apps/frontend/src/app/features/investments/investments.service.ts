@@ -1,5 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import type {
+  GoldAnalysisResult,
+  GoldCheckResult,
   InvestmentChartPreferences,
   InvestmentPreset,
   InvestmentRange,
@@ -34,6 +36,10 @@ export class InvestmentsService {
   readonly preferences = signal<InvestmentChartPreferences>(this.readLocal());
   readonly market = signal<MarketChartResponse | null>(null);
   readonly marketLoading = signal(false);
+  readonly goldCheck = signal<GoldCheckResult | null>(null);
+  readonly goldChecking = signal(false);
+  readonly goldAnalysis = signal<GoldAnalysisResult | null>(null);
+  readonly goldAnalyzing = signal(false);
   readonly searchResults = signal<MarketSymbolSearchResult[]>([]);
   readonly searchLoading = signal(false);
   readonly searchCompleted = signal(false);
@@ -122,6 +128,23 @@ export class InvestmentsService {
             : { configured: false, portfolios: [], source: null, errors: [] });
         },
       });
+  }
+
+  checkGold(maxPrice: number, maxPremium: number | null): void {
+    this.goldChecking.set(true);
+    this.goldAnalysis.set(null);
+    this.api.post<GoldCheckResult>('/api/investments/gold/check', { maxPrice, maxPremium })
+      .pipe(finalize(() => this.goldChecking.set(false)))
+      .subscribe({ next: (result) => this.goldCheck.set(result) });
+  }
+
+  analyzeGold(check: GoldCheckResult): void {
+    this.goldAnalyzing.set(true);
+    this.api.post<GoldAnalysisResult>('/api/investments/gold/analyze', {
+      offers: check.offers,
+      spotPlnPerGram: check.spotPlnPerGram,
+    }).pipe(finalize(() => this.goldAnalyzing.set(false)))
+      .subscribe({ next: (result) => this.goldAnalysis.set(result) });
   }
 
   search(query: string): void {

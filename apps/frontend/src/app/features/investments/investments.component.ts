@@ -10,7 +10,7 @@ import {
   type MouseEventParams,
   type Time,
 } from 'lightweight-charts';
-import type { InvestmentPreset, InvestmentRange, MarketChartPoint, MarketChartSeries, MyfundPortfolioValue } from '@life-os/shared-types';
+import type { GoldCheckResult, InvestmentPreset, InvestmentRange, MarketChartPoint, MarketChartSeries, MyfundPortfolioValue } from '@life-os/shared-types';
 import { InvestmentsService } from './investments.service';
 import { PortfolioAllocationComponent } from './portfolio-allocation.component';
 import { PageBackgroundComponent } from '../../shared/page-background.component';
@@ -219,6 +219,37 @@ const RANGES: Array<{ value: InvestmentRange; label: string }> = [
           </div>
         }
       </section>
+      <section class="lo-card mt-4 p-5">
+        <h2 class="font-medium">Sprawdź oferty monet i sztabek złota</h2>
+        <p class="mt-1 text-xs text-slate-500">Wyszukaj produkty według maksymalnej ceny i opcjonalnego limitu premii.</p>
+        <div class="mt-3 flex flex-wrap items-end gap-3">
+          <label class="text-sm"><span class="block text-xs text-slate-500">Max cena (PLN)</span><input type="number" min="1" class="lo-input mt-1 w-36" [(ngModel)]="amount" /></label>
+          <label class="text-sm"><span class="block text-xs text-slate-500">Max premia % (opcjonalnie)</span><input type="number" step="0.1" class="lo-input mt-1 w-44" [(ngModel)]="premium" placeholder="np. 9" /></label>
+          <button class="lo-btn" [disabled]="inv.goldChecking() || !amount" (click)="inv.checkGold(amount, premium)">{{ inv.goldChecking() ? 'Szukam…' : 'Sprawdź' }}</button>
+        </div>
+        @if (inv.goldCheck(); as r) {
+          <div class="mt-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span>{{ r.count }} pozycji | SPOT NBP: <strong>{{ r.spotPlnPerGram !== null ? (r.spotPlnPerGram | number: '1.2-2') + ' zł/g' : 'n/d' }}</strong></span>
+              @if (r.count > 0) { <button class="lo-btn-ghost text-xs" (click)="downloadJson(r)">Pobierz pełny JSON</button> }
+            </div>
+            @if (r.count > 0) {
+              <div class="mt-3 overflow-x-auto"><table class="w-full text-sm">
+                <thead class="text-xs uppercase text-slate-500"><tr><th class="py-1 text-left">Produkt</th><th class="text-right">Waga</th><th class="text-right">Cena</th><th class="text-right">Premia</th><th class="text-left">Dealer</th></tr></thead>
+                <tbody>@for (o of r.offers.slice(0, 12); track o.numiUrl) {
+                  <tr class="border-t border-surface-800"><td class="py-2"><a class="text-sky-400 hover:underline" [href]="o.dealerUrl ?? o.numiUrl" target="_blank" rel="noopener">{{ o.title }}</a></td><td class="text-right text-slate-400">{{ o.grams !== null ? (o.grams | number: '1.0-2') + ' g' : '?' }}</td><td class="text-right">{{ o.price | number: '1.2-2' }} zł</td><td class="text-right text-amber-300">+{{ o.overSpot | number: '1.2-2' }}%</td><td class="text-slate-400">{{ o.dealer ?? '-' }}</td></tr>
+                }</tbody>
+              </table></div>
+              @if (r.count > 12) { <p class="mt-2 text-xs text-slate-500">Pokazano 12 z {{ r.count }} ofert. Pełna lista jest w pliku JSON.</p> }
+              <div class="mt-4 border-t border-surface-800 pt-4">
+                <button class="lo-btn" [disabled]="inv.goldAnalyzing()" (click)="inv.analyzeGold(r)">{{ inv.goldAnalyzing() ? 'Analizuję…' : 'Zapytaj Gemini o okazję' }}</button>
+                @if (inv.goldAnalyzing()) { <p class="mt-3 text-xs text-slate-500">Gemini analizuje {{ r.count }} ofert...</p> }
+                @if (inv.goldAnalysis(); as analysis) { <div class="mt-3 rounded-lg bg-surface-800/70 p-4 text-sm leading-relaxed text-slate-200" style="white-space: pre-wrap"><p class="mb-3 text-[11px] font-medium uppercase tracking-wide text-slate-500">Analiza Gemini</p>{{ analysis.analysis }}</div> }
+              </div>
+            } @else { <p class="mt-3 text-sm text-slate-500">Brak wyników dla podanych kryteriów.</p> }
+          </div>
+        }
+      </section>
       <p class="mt-3 text-[11px] leading-5 text-slate-600">Dane do prywatnego monitoringu, mogą być opóźnione i zależą od dostępności dostawców. Źródło i waluta są widoczne pod wykresem.</p>
     </main>
   `,
@@ -235,6 +266,8 @@ export class InvestmentsComponent implements AfterViewInit, OnDestroy {
   readonly momentumFrom = signal('');
   readonly momentumTo = signal('');
   readonly tickerMessage = signal<string | null>(null);
+  amount = 700;
+  premium: number | null = null;
   readonly hoverDetails = signal<{ date: string; values: Array<{ symbol: string; value: number; currency: string; color: string }> } | null>(null);
   readonly prefs = this.inv.preferences;
   readonly activePreset = () => this.prefs().activePreset;
@@ -401,6 +434,16 @@ export class InvestmentsComponent implements AfterViewInit, OnDestroy {
     for (const date of dates) rows.push([date, ...series.map((item) => item.points.find((point) => point.date === date)?.adjustedClose ?? item.points.find((point) => point.date === date)?.close ?? '')].join(','));
     const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' });
     const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'life-os-investments.csv'; link.click(); URL.revokeObjectURL(link.href);
+  }
+
+  downloadJson(result: GoldCheckResult): void {
+    const blob = new Blob([JSON.stringify(result.offers, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `gold_${result.maxPrice}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
   }
 
   private initChart(): void {
