@@ -1,7 +1,5 @@
 import { Hono } from 'hono';
 import type {
-  GemRunResult,
-  GemStatus,
   GoldAnalysisResult,
   GoldCheckResult,
   GoldOffer,
@@ -10,14 +8,11 @@ import type {
 import type { AppContext } from '../types';
 import { requireAuth } from '../middleware/auth';
 import { checkGold } from '../lib/gold';
-import { runGemMomentum } from '../lib/gem';
 import { geminiGenerate } from '../lib/gemini';
 import { marketSeriesBody, searchMarketSymbols } from '../lib/market-data';
 import { createSupabase } from '../lib/supabase';
 import { fetchMyfundPortfolios } from '../lib/myfund';
 import type { InvestmentChartPreferences, InvestmentRange, InvestmentPreset } from '@life-os/shared-types';
-
-const GEM_URL = 'https://gem-strategy.dawidwilgucki9.workers.dev/status';
 
 const OZ_TO_GRAMS = 31.1035;
 
@@ -44,7 +39,7 @@ const DEFAULT_CHART_PREFERENCES: InvestmentChartPreferences = {
 const VALID_PRESETS: InvestmentPreset[] = ['gold', 'long-term', 'gem', 'portfolios'];
 const VALID_RANGES: InvestmentRange[] = ['1m', '3m', '6m', '1y', '3y', '5y', 'max'];
 
-function parseChartPreferences(value: unknown): InvestmentChartPreferences | null {
+export function parseChartPreferences(value: unknown): InvestmentChartPreferences | null {
   if (!value || typeof value !== 'object') return null;
   const raw = value as Partial<InvestmentChartPreferences>;
   if (!VALID_PRESETS.includes(raw.activePreset as InvestmentPreset)) return null;
@@ -55,6 +50,7 @@ function parseChartPreferences(value: unknown): InvestmentChartPreferences | nul
   for (const date of [raw.customFrom, raw.customTo]) {
     if (date != null && (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date))) return null;
   }
+  if (raw.gemHolding != null && (typeof raw.gemHolding !== 'string' || raw.gemHolding.length > 24)) return null;
   const selectedSymbols = {} as InvestmentChartPreferences['selectedSymbols'];
   for (const preset of VALID_PRESETS) {
     const list = raw.selectedSymbols[preset];
@@ -154,31 +150,6 @@ investmentsRouter.get('/gold', async (c) => {
   return c.json(status);
 });
 
-// GET /api/investments/gem — proxy to gem-strategy /status (mock if unavailable).
-investmentsRouter.get('/gem', async (c) => {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const raw = (await fetchJson(GEM_URL)) as any;
-  const GEM_MOCK: GemStatus = {
-    ranking: [
-      { ticker: 'SPY', score: 0.82 },
-      { ticker: 'QQQ', score: 0.78 },
-      { ticker: 'EEM', score: 0.69 },
-    ],
-    currentHolding: 'SPY',
-    mock: true,
-  };
-  if (!raw || !Array.isArray(raw.ranking)) return c.json(GEM_MOCK);
-
-  const status: GemStatus = {
-    ranking: raw.ranking.map((r: any) => ({
-      ticker: r.ticker ?? r.symbol ?? '?',
-      score: Number(r.score ?? r.momentum ?? 0),
-    })),
-    currentHolding: raw.currentHolding ?? raw.holding ?? null,
-  };
-  return c.json(status);
-});
-
 // POST /api/investments/gold/check — on-demand check (port of gold-tracker /check).
 // Body: { maxPrice: number, maxPremium?: number | null }
 investmentsRouter.post('/gold/check', async (c) => {
@@ -267,16 +238,5 @@ Czy warto kupować teraz, czy lepiej poczekać? Podaj konkretne sugestie dla ró
   const analysis: string = data?.candidates?.[0]?.content?.parts?.find((p: any) => p.text)?.text ?? '';
 
   const result: GoldAnalysisResult = { analysis };
-  return c.json(result);
-});
-
-// POST /api/investments/gem/run — on-demand momentum analysis (port of /sprawdz).
-// Body: { currentHolding?: string }
-investmentsRouter.post('/gem/run', async (c) => {
-  const body = await c.req
-    .json<{ currentHolding?: string }>()
-    .catch(() => ({}) as { currentHolding?: string });
-
-  const result: GemRunResult = await runGemMomentum(body.currentHolding ?? null);
   return c.json(result);
 });
