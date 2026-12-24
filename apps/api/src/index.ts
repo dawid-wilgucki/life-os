@@ -17,6 +17,7 @@ import { mealPlanRouter } from './routes/meal-plan';
 import { solarRouter } from './routes/solar';
 import { weatherRouter } from './routes/weather';
 import { dayPlanRouter } from './routes/day-plan';
+import { cameraRouter } from './routes/camera';
 import { chatRouter } from './routes/chat';
 import { profileRouter } from './routes/profile';
 import { jobSearchRouter } from './routes/job-search';
@@ -65,6 +66,7 @@ app.route('/api/chat', chatRouter);
 app.route('/api/profile', profileRouter);
 app.route('/api/job-search', jobSearchRouter);
 app.route('/api/shelly', shellyRouter);
+app.route('/api/camera', cameraRouter);
 
 // --- Public device webhooks (secret in path, no JWT) ---
 app.route('/hooks/shelly', shellyHooksRouter);

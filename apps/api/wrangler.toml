@@ -38,6 +38,8 @@ binding = "AI"
 # Optional secret: TWELVE_DATA_API_KEY (personal/internal-use market data).
 # Optional secrets: MYFUND_API_KEY (read-only access to portfolio values) and
 #   MYFUND_PORTFOLIOS (JSON array of portfolio names; private, never commit them).
+# Optional secrets: CAMERA_BASE_URL and CAMERA_BRIDGE_SECRET (camera page; the bridge runs
+#   on a computer at home and is reachable only inside its Tailscale network).
 
 [triggers]
 crons = ["0 6-8 * * *", "*/15 * * * *"]

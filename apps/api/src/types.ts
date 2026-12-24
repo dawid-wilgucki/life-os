@@ -40,6 +40,10 @@ export interface Env {
   MYFUND_API_KEY?: string;
   /** myfund portfolio names as a JSON array. Private, so they stay out of this public repository. */
   MYFUND_PORTFOLIOS?: string;
+  /** Address of the camera bridge in the private Tailscale network, e.g. https://<computer>.ts.net:8443 */
+  CAMERA_BASE_URL?: string;
+  /** Shared with the bridge; signs the short-lived tokens that open the video. */
+  CAMERA_BRIDGE_SECRET?: string;
 }
 
 /** Per-request values set by middleware and read by route handlers. */

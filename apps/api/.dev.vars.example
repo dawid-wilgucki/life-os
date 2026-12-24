@@ -29,3 +29,7 @@ TWELVE_DATA_API_KEY=your-twelve-data-api-key
 # myfund read-only API key; never put this value in frontend code.
 MYFUND_API_KEY=your-myfund-api-key
 MYFUND_PORTFOLIOS=["Portfolio A","Portfolio B"]
+
+# Camera bridge (optional).
+CAMERA_BASE_URL=https://your-computer.your-tailnet.ts.net:8443
+CAMERA_BRIDGE_SECRET=same-value-as-in-the-bridge

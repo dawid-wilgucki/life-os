@@ -242,6 +242,7 @@ export class ShellComponent {
     { path: 'maintenance', label: 'Konserwacja', icon: '🔧' },
     { path: 'habits', label: 'Nawyki', icon: '🔥' },
     { path: 'devices', label: 'Urządzenia', icon: '🔌' },
+    { path: 'camera', label: 'Kamera', icon: '📹' },
     { path: 'subscriptions', label: 'Subskrypcje', icon: '💳' },
     { path: 'job-search', label: 'Oferty pracy', icon: '💼' },
     { path: 'chat', label: 'Asystent AI', icon: '✨' },

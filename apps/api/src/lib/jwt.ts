@@ -1,4 +1,4 @@
-// Minimal HS256 JWT for the single-user session, using Web Crypto (no deps).
+// Minimal HS256 JWT for the single-user session and the camera bridge, using Web Crypto (no deps).
 
 const encoder = new TextEncoder();
 
@@ -50,6 +50,10 @@ export async function signSession(
     iat: now,
     exp: now + ttlSeconds,
   };
+  return signJwt(payload, secret);
+}
+
+export async function signJwt(payload: object, secret: string): Promise<string> {
   const header = b64urlEncodeString(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
   const body = b64urlEncodeString(JSON.stringify(payload));
   const data = `${header}.${body}`;
