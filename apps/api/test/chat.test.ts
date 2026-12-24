@@ -25,6 +25,8 @@ beforeEach(async () => {
   run.mockReset();
   gemini.mockReset();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
+  // Workers have WebSocket, Node 20 in CI does not, and supabase-js insists on one.
+  vi.stubGlobal('WebSocket', class {});
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.host.startsWith('generativelanguage')) return gemini();
