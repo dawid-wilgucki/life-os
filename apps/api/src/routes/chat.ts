@@ -1,14 +1,17 @@
 import { Hono } from 'hono';
+import type { ChatResponse } from '@life-os/shared-types';
 import type { AppContext, Env } from '../types';
 import { requireAuth } from '../middleware/auth';
 import { createSupabase } from '../lib/supabase';
 import { googleFetch } from '../lib/google';
-import { geminiGenerate } from '../lib/gemini';
+import { AiError, aiChat, type AiAnswer, type AiMessage, type AiTool } from '../lib/ai';
 
 const TASKS_API = 'https://tasks.googleapis.com/tasks/v1';
 const CAL_API = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
 /** Context is cached in KV for this many seconds to avoid redundant API calls. */
 const CTX_TTL = 120;
+/** Tool rounds per message before the model has to answer. */
+const MAX_TOOL_ROUNDS = 5;
 
 type SupabaseClient = ReturnType<typeof createSupabase>;
 
@@ -25,6 +28,31 @@ function warsawTime(d: Date): string {
     dateStyle: 'full',
     timeStyle: 'short',
   }).format(d);
+}
+
+function weekdayOf(date: string): string {
+  return new Intl.DateTimeFormat('pl-PL', { timeZone: 'UTC', weekday: 'long' }).format(new Date(`${date}T12:00:00Z`));
+}
+
+/**
+ * Catches a date that is not on the weekday the user named, before anything is saved.
+ * Compares three letters, so that "środę" matches "środa".
+ */
+function weekdayMismatch(date: string, weekday: unknown): string | null {
+  const said = String(weekday ?? '').trim().toLowerCase().slice(0, 3);
+  if (!['pon', 'wto', 'śro', 'czw', 'pią', 'sob', 'nie'].includes(said)) return null;
+  const actual = weekdayOf(date);
+  return actual.startsWith(said) ? null : `Nie zapisano: ${date} to ${actual}, nie ${weekday}. Odczytaj datę z KALENDARZA i wywołaj narzędzie ponownie.`;
+}
+
+/** The next two weeks by weekday, because models miscount dates such as "w poniedziałek". */
+export function upcomingDays(now: Date): string {
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Warsaw' }).format(now);
+  const noon = Date.parse(`${today}T12:00:00Z`);
+  return Array.from({ length: 14 }, (_, i) => {
+    const day = new Date(noon + i * 86_400_000);
+    return `- ${ymd(day)} ${weekdayOf(ymd(day))}${i === 0 ? ' (dziś)' : i === 1 ? ' (jutro)' : ''}`;
+  }).join('\n');
 }
 
 interface ChatContext {
@@ -162,7 +190,7 @@ async function executeTool(
   accountId: string,
   supabase: SupabaseClient,
   today: string,
-): Promise<{ result: string; mutated: boolean }> {
+): Promise<{ result: string; mutated: boolean; rejected?: boolean }> {
   try {
     if (name === 'add_inbox_item') {
       const text = String(args.text ?? '').trim();
@@ -180,10 +208,13 @@ async function executeTool(
       const end = String(args.end ?? '').trim();
       if (!summary || !start || !end)
         return { result: 'Błąd: brak wymaganych pól (summary, start, end).', mutated: false };
+      if (!/^\d{4}-\d{2}-\d{2}/.test(start)) return { result: 'Błąd: niepoprawna data rozpoczęcia.', mutated: false };
+      const mismatch = weekdayMismatch(start.slice(0, 10), args.weekday);
+      if (mismatch) return { result: mismatch, mutated: false, rejected: true };
       const allDay = start.length === 10;
       const times = allDay
         ? { start: { date: start }, end: { date: end } }
-        : { start: { dateTime: start }, end: { dateTime: end } };
+        : { start: { dateTime: start, timeZone: 'Europe/Warsaw' }, end: { dateTime: end, timeZone: 'Europe/Warsaw' } };
       const res = await googleFetch(env, accountId, CAL_API, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -191,7 +222,7 @@ async function executeTool(
       });
       if (!res.ok)
         return { result: `Błąd Google Calendar: ${await res.text()}`, mutated: false };
-      return { result: `Dodano wydarzenie: "${summary}" (${start})`, mutated: true };
+      return { result: `Dodano wydarzenie: "${summary}" (${weekdayOf(start.slice(0, 10))}, ${start.slice(0, 16).replace('T', ' ')})`, mutated: true };
     }
 
     if (name === 'check_habit') {
@@ -221,7 +252,13 @@ async function executeTool(
       if (!title) return { result: 'Błąd: brak tytułu zadania.', mutated: false };
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const taskBody: Record<string, any> = { title };
-      if (args.due) taskBody.due = String(args.due);
+      // Google keeps only the date, but rejects a timestamp without a time zone.
+      const due = /^\d{4}-\d{2}-\d{2}/.exec(String(args.due ?? ''))?.[0];
+      if (due) {
+        const mismatch = weekdayMismatch(due, args.weekday);
+        if (mismatch) return { result: mismatch, mutated: false, rejected: true };
+        taskBody.due = `${due}T00:00:00.000Z`;
+      }
       if (args.notes) taskBody.notes = String(args.notes);
       const res = await googleFetch(
         env,
@@ -234,7 +271,7 @@ async function executeTool(
         },
       );
       if (!res.ok) return { result: `Błąd Google Tasks: ${await res.text()}`, mutated: false };
-      return { result: `Utworzono zadanie: "${title}"`, mutated: true };
+      return { result: `Utworzono zadanie: "${title}"${due ? ` (termin: ${weekdayOf(due)}, ${due})` : ''}`, mutated: true };
     }
 
     if (name === 'update_profile_section') {
@@ -264,109 +301,110 @@ async function executeTool(
   }
 }
 
-const TOOLS = [
+const WEEKDAY_ARGUMENT = {
+  type: 'string',
+  description: 'Dzień tygodnia, jeśli użytkownik go podał, np. "wtorek". W przeciwnym razie pomiń.',
+};
+
+const TOOLS: AiTool[] = [
   {
-    function_declarations: [
-      {
-        name: 'add_inbox_item',
-        description: 'Dodaje nową notatkę lub myśl do GTD inboxa użytkownika.',
-        parameters: {
-          type: 'object',
-          properties: {
-            text: { type: 'string', description: 'Treść noty do dodania do inboxa.' },
-          },
-          required: ['text'],
+    name: 'add_inbox_item',
+    description: 'Dodaje nową notatkę lub myśl do GTD inboxa użytkownika.',
+    parameters: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: 'Treść noty do dodania do inboxa.' },
+      },
+      required: ['text'],
+    },
+  },
+  {
+    name: 'create_calendar_event',
+    description: 'Tworzy nowe wydarzenie w Google Calendar użytkownika.',
+    parameters: {
+      type: 'object',
+      properties: {
+        summary: { type: 'string', description: 'Tytuł (nazwa) wydarzenia.' },
+        start: {
+          type: 'string',
+          description:
+            'Czas rozpoczęcia. Format: YYYY-MM-DDTHH:MM:SS dla wydarzeń z godziną, YYYY-MM-DD dla całodniowych.',
+        },
+        end: {
+          type: 'string',
+          description:
+            'Czas zakończenia. Ten sam format co start. Dla całodniowych podaj dzień następny.',
+        },
+        description: {
+          type: 'string',
+          description: 'Opcjonalny opis lub notatki do wydarzenia.',
+        },
+        weekday: WEEKDAY_ARGUMENT,
+      },
+      required: ['summary', 'start', 'end'],
+    },
+  },
+  {
+    name: 'check_habit',
+    description: 'Zaznacza nawyk jako wykonany na dzisiaj.',
+    parameters: {
+      type: 'object',
+      properties: {
+        habit_name: {
+          type: 'string',
+          description: 'Nazwa nawyku (lub jej część) do zaznaczenia jako wykonany.',
         },
       },
-      {
-        name: 'create_calendar_event',
-        description: 'Tworzy nowe wydarzenie w Google Calendar użytkownika.',
-        parameters: {
-          type: 'object',
-          properties: {
-            summary: { type: 'string', description: 'Tytuł (nazwa) wydarzenia.' },
-            start: {
-              type: 'string',
-              description:
-                'Czas rozpoczęcia. Format: YYYY-MM-DDTHH:MM:SS dla wydarzeń z godziną, YYYY-MM-DD dla całodniowych.',
-            },
-            end: {
-              type: 'string',
-              description:
-                'Czas zakończenia. Ten sam format co start. Dla całodniowych podaj dzień następny.',
-            },
-            description: {
-              type: 'string',
-              description: 'Opcjonalny opis lub notatki do wydarzenia.',
-            },
-          },
-          required: ['summary', 'start', 'end'],
+      required: ['habit_name'],
+    },
+  },
+  {
+    name: 'create_task',
+    description: 'Tworzy nowe zadanie w Google Tasks.',
+    parameters: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Tytuł zadania.' },
+        list_id: {
+          type: 'string',
+          description:
+            'ID listy zadań. Użyj "@default" dla domyślnej listy lub podaj ID z dostępnych list w kontekście.',
+        },
+        due: {
+          type: 'string',
+          description:
+            'Opcjonalna data wykonania w formacie RFC3339, np. 2026-06-25T00:00:00.000Z.',
+        },
+        notes: { type: 'string', description: 'Opcjonalne notatki do zadania.' },
+        weekday: WEEKDAY_ARGUMENT,
+      },
+      required: ['title', 'list_id'],
+    },
+  },
+  {
+    name: 'update_profile_section',
+    description:
+      'Aktualizuje sekcję w profilu życiowym użytkownika. Użyj gdy użytkownik poinformuje o zmianie w swoim życiu (nowa praca, przeprowadzka, nowy cel, zmiana zdrowia itp.). ZAWSZE najpierw zapytaj o potwierdzenie.',
+    parameters: {
+      type: 'object',
+      properties: {
+        section: {
+          type: 'string',
+          description:
+            'Klucz sekcji (snake_case, np. "praca", "dom", "cele", "zdrowie", "relacje", "finanse", "projekty", "inne" lub własny klucz).',
+        },
+        content: {
+          type: 'string',
+          description: 'Nowa treść sekcji — pełny opis aktualnej sytuacji użytkownika w tej obszarze.',
         },
       },
-      {
-        name: 'check_habit',
-        description: 'Zaznacza nawyk jako wykonany na dzisiaj.',
-        parameters: {
-          type: 'object',
-          properties: {
-            habit_name: {
-              type: 'string',
-              description: 'Nazwa nawyku (lub jej część) do zaznaczenia jako wykonany.',
-            },
-          },
-          required: ['habit_name'],
-        },
-      },
-      {
-        name: 'create_task',
-        description: 'Tworzy nowe zadanie w Google Tasks.',
-        parameters: {
-          type: 'object',
-          properties: {
-            title: { type: 'string', description: 'Tytuł zadania.' },
-            list_id: {
-              type: 'string',
-              description:
-                'ID listy zadań. Użyj "@default" dla domyślnej listy lub podaj ID z dostępnych list w kontekście.',
-            },
-            due: {
-              type: 'string',
-              description:
-                'Opcjonalna data wykonania w formacie RFC3339, np. 2026-06-25T00:00:00.000Z.',
-            },
-            notes: { type: 'string', description: 'Opcjonalne notatki do zadania.' },
-          },
-          required: ['title', 'list_id'],
-        },
-      },
-      {
-        name: 'update_profile_section',
-        description:
-          'Aktualizuje sekcję w profilu życiowym użytkownika. Użyj gdy użytkownik poinformuje o zmianie w swoim życiu (nowa praca, przeprowadzka, nowy cel, zmiana zdrowia itp.). ZAWSZE najpierw zapytaj o potwierdzenie.',
-        parameters: {
-          type: 'object',
-          properties: {
-            section: {
-              type: 'string',
-              description:
-                'Klucz sekcji (snake_case, np. "praca", "dom", "cele", "zdrowie", "relacje", "finanse", "projekty", "inne" lub własny klucz).',
-            },
-            content: {
-              type: 'string',
-              description: 'Nowa treść sekcji — pełny opis aktualnej sytuacji użytkownika w tej obszarze.',
-            },
-          },
-          required: ['section', 'content'],
-        },
-      },
-    ],
+      required: ['section', 'content'],
+    },
   },
 ];
 
 // POST /api/chat — conversational AI with live context (KV-cached 2 min) + action tools.
 chatRouter.post('/', async (c) => {
-  if (!c.env.GEMINI_API_KEY) return c.json({ error: 'gemini_not_configured' }, 503);
-
   const accountId = c.get('session').sub;
 
   const body = await c.req.json<{
@@ -405,7 +443,10 @@ ${profileText || 'Brak danych — profil nie został jeszcze uzupełniony.'}
 
 AKTUALNY KONTEKST (${warsawTime(now)}):
 
-ZADANIA (${tasks.length}):
+KALENDARZ (daty odczytuj stąd, nie licz ich samodzielnie):
+${upcomingDays(now)}
+
+ZADANIA z listy domyślnej (${tasks.length}):
 ${tasks.length ? tasks.map((t) => `- ${t.title}${t.due ? ` (termin: ${t.due.slice(0, 10)})` : ''}${t.notes ? ` | ${t.notes}` : ''}`).join('\n') : 'Brak aktywnych zadań.'}
 
 LISTY ZADAŃ:
@@ -425,88 +466,48 @@ ZASADY:
 - Jeśli użytkownik prosi o dodanie czegoś — użyj odpowiedniego narzędzia.
 - Daty eventów: YYYY-MM-DDTHH:MM:SS dla z godziną, YYYY-MM-DD dla całodniowych.
 - Nie wymyślaj danych — bazuj wyłącznie na kontekście powyżej.
-- Po wykonaniu akcji potwierdź co zostało zrobione.`;
+- Po wykonaniu akcji potwierdź co zostało zrobione.
+- Pisz zwykłym tekstem, bez Markdown (bez gwiazdek, hashtagów i tabel). Nie pokazuj identyfikatorów list.`;
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let currentContents: Array<{ role: string; parts: any[] }> = body.messages.map((m) => ({
-    role: m.role,
-    parts: [{ text: m.text }],
+  const messages: AiMessage[] = body.messages.map((m) => ({
+    role: m.role === 'user' ? 'user' : 'assistant',
+    text: m.text,
   }));
-
-  let geminiRes = await geminiGenerate(c.env, {
-    system_instruction: { parts: [{ text: systemPrompt }] },
-    contents: currentContents,
-    tools: TOOLS,
-    generationConfig: { temperature: 0.7 },
-  });
-
-  if (!geminiRes.ok) {
-    const detail = await geminiRes.text();
-    console.error('Gemini chat error:', geminiRes.status, detail);
-    return c.json({ error: 'gemini_error', detail }, 502);
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let geminiData = (await geminiRes.json()) as any;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let candidate: any = geminiData?.candidates?.[0]?.content;
-
   const actionsTaken: string[] = [];
+  /** Results by exact call: a model that repeats itself must not add the same thing twice. */
+  const done = new Map<string, string>();
   let contextDirty = false;
+  let answer: AiAnswer | null = null;
 
-  // Agentic loop: execute tool calls until Gemini returns a text response (max 5 rounds).
-  for (let round = 0; round < 5; round++) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const funcCallPart = candidate?.parts?.find((p: any) => p.functionCall);
-    if (!funcCallPart) break;
+  try {
+    for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+      answer = await aiChat(c.env, { system: systemPrompt, messages, tools: TOOLS, temperature: 0.3 });
+      if (!answer.toolCalls.length || round === MAX_TOOL_ROUNDS) break;
 
-    const { name, args } = funcCallPart.functionCall as {
-      name: string;
-      args: Record<string, unknown>;
-    };
-    const { result, mutated } = await executeTool(
-      name,
-      args ?? {},
-      c.env,
-      accountId,
-      supabase,
-      today,
-    );
-    actionsTaken.push(result);
-    if (mutated) contextDirty = true;
-
-    currentContents = [
-      ...currentContents,
-      { role: 'model', parts: candidate.parts },
-      { role: 'user', parts: [{ functionResponse: { name, response: { result } } }] },
-    ];
-
-    geminiRes = await geminiGenerate(c.env, {
-      system_instruction: { parts: [{ text: systemPrompt }] },
-      contents: currentContents,
-      tools: TOOLS,
-      generationConfig: { temperature: 0.7 },
-    });
-
-    if (!geminiRes.ok) {
-      const detail = await geminiRes.text();
-      console.error('Gemini chat tool-loop error:', geminiRes.status, detail);
-      return c.json({ error: 'gemini_error', detail }, 502);
+      messages.push({ role: 'assistant', text: answer.text, toolCalls: answer.toolCalls, geminiParts: answer.geminiParts });
+      for (const call of answer.toolCalls) {
+        const key = JSON.stringify([call.name, call.args]);
+        let result = done.get(key);
+        if (result === undefined) {
+          const outcome = await executeTool(call.name, call.args, c.env, accountId, supabase, today);
+          result = outcome.result;
+          done.set(key, result);
+          // A rejected date is between the code and the model; it gets another try.
+          if (!outcome.rejected) actionsTaken.push(result);
+          if (outcome.mutated) contextDirty = true;
+        }
+        messages.push({ role: 'tool', callId: call.id, name: call.name, result });
+      }
     }
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    geminiData = (await geminiRes.json()) as any;
-    candidate = geminiData?.candidates?.[0]?.content;
+  } catch (error) {
+    if (!(error instanceof AiError)) throw error;
+    // After an action, an error would invite the user to retry and do it twice.
+    if (!actionsTaken.length) return c.json({ error: error.code }, 502);
+  } finally {
+    // The next message must see what was just added.
+    if (contextDirty) await invalidateContext(c.env, accountId, today);
   }
 
-  // Invalidate the context cache if any action mutated app data, so the next
-  // message fetches fresh state (e.g., the just-added inbox item is visible).
-  if (contextDirty) {
-    await invalidateContext(c.env, accountId, today);
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const replyText: string = candidate?.parts?.find((p: any) => p.text)?.text ?? '';
-
-  return c.json({ reply: replyText, actions_taken: actionsTaken });
+  const reply = answer?.text || 'Poniżej wynik wykonanych akcji. Nie udało się przygotować dłuższej odpowiedzi.';
+  return c.json({ reply, actions_taken: actionsTaken, model: answer?.model ?? '' } satisfies ChatResponse);
 });

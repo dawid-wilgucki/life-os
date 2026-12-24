@@ -16,6 +16,11 @@ FRONTEND_ORIGIN = "https://life-os-5qd.pages.dev"
 binding = "TOKENS"
 id = "4a74d2527203487fbca725ce83b0a159"
 
+# Workers AI runs the assistant (free plan: 10,000 neurons per day and account).
+# `wrangler dev` calls the real service too, so it needs `wrangler login`.
+[ai]
+binding = "AI"
+
 # Cron triggers (UTC; the handler gates by Europe/Warsaw hour where needed).
 # Free plan: max 5 cron triggers per account, SHARED with the other Workers on it.
 # Exceeding it fails the deploy after the code upload and leaves the old schedule
@@ -25,7 +30,7 @@ id = "4a74d2527203487fbca725ce83b0a159"
 #   */15      -> Shelly devices (snapshot, alerts, cloud-history backfill)
 # Secrets not listed here are set via `wrangler secret put` and locally in .dev.vars.
 # GEMINI_API_KEY — Google AI Studio key (https://aistudio.google.com/app/apikey)
-#   Required for /api/meal-plan and /api/wardrobe/suggestion endpoints.
+#   Optional fallback for all AI features when Workers AI fails or its allowance runs out.
 #   To set in production: npx wrangler secret put GEMINI_API_KEY
 # SHELLY_AUTH_KEY / SHELLY_SERVER_URI — Shelly app → User settings → Authorization cloud key.
 # SHELLY_WEBHOOK_SECRET (optional) — random string; enables /hooks/shelly/<secret>.

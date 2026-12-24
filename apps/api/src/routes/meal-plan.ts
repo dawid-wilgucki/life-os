@@ -3,7 +3,7 @@ import type { MealPlan } from '@life-os/shared-types';
 import type { AppContext } from '../types';
 import { requireAuth } from '../middleware/auth';
 import { createSupabase } from '../lib/supabase';
-import { geminiGenerate } from '../lib/gemini';
+import { AiError, aiJson } from '../lib/ai';
 
 export const mealPlanRouter = new Hono<AppContext>();
 mealPlanRouter.use('*', requireAuth);
@@ -43,10 +43,6 @@ mealPlanRouter.get('/', async (c) => {
     if (cached) return c.json(JSON.parse(cached) as MealPlan);
   }
 
-  if (!c.env.GEMINI_API_KEY) {
-    return c.json({ error: 'gemini_not_configured' }, 503);
-  }
-
   // Fetch the shopping list
   const supabase = createSupabase(c.env);
   const { data: listRow } = await supabase
@@ -66,32 +62,19 @@ mealPlanRouter.get('/', async (c) => {
     ? `Lista zakupów:\n${items.join('\n')}`
     : 'Brak listy zakupów. Zaproponuj 7-dniowy jadłospis oparty na typowych produktach dostępnych w Polsce.';
 
-  const geminiRes = await geminiGenerate(c.env, {
-    system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
-    contents: [{ parts: [{ text: userPrompt }] }],
-    generationConfig: {
-      responseMimeType: 'application/json',
-      temperature: 0.7,
-    },
-  });
-
-  if (!geminiRes.ok) {
-    const detail = await geminiRes.text();
-    console.error('Gemini error:', geminiRes.status, detail);
-    return c.json({ error: 'gemini_error', status: geminiRes.status, detail }, 502);
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const geminiData = (await geminiRes.json()) as any;
-  const rawText: string = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-
   let plan: MealPlan;
   try {
-    const parsed = JSON.parse(rawText.trim());
-    if (!Array.isArray(parsed?.meal_plan)) throw new Error('missing meal_plan array');
-    plan = { meal_plan: parsed.meal_plan, generatedAt: new Date().toISOString() };
-  } catch {
-    return c.json({ error: 'gemini_parse_error', raw: rawText.slice(0, 300) }, 502);
+    plan = await aiJson(
+      c.env,
+      { system: SYSTEM_PROMPT, prompt: userPrompt, temperature: 0.7, maxTokens: 6000 },
+      (value) =>
+        Array.isArray(value.meal_plan) && value.meal_plan.length
+          ? { meal_plan: value.meal_plan, generatedAt: new Date().toISOString() }
+          : null,
+    );
+  } catch (error) {
+    if (error instanceof AiError) return c.json({ error: error.code }, 502);
+    throw error;
   }
 
   await c.env.TOKENS.put(kvKey, JSON.stringify(plan), { expirationTtl: KV_TTL });
@@ -115,33 +98,16 @@ mealPlanRouter.post('/generate-shopping-list', async (c) => {
   const cached = await c.env.TOKENS.get(kvKey);
   if (!cached) return c.json({ error: 'no_meal_plan' }, 404);
 
-  if (!c.env.GEMINI_API_KEY) return c.json({ error: 'gemini_not_configured' }, 503);
-
-  const geminiRes = await geminiGenerate(c.env, {
-    system_instruction: { parts: [{ text: SHOPPING_LIST_PROMPT }] },
-    contents: [{ parts: [{ text: cached }] }],
-    generationConfig: {
-      responseMimeType: 'application/json',
-      temperature: 0.3,
-    },
-  });
-  if (!geminiRes.ok) {
-    const detail = await geminiRes.text();
-    console.error('Gemini shopping-list error:', geminiRes.status, detail);
-    return c.json({ error: 'gemini_error', status: geminiRes.status, detail }, 502);
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const geminiData = (await geminiRes.json()) as any;
-  const rawText: string = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-
   let ingredients: string[];
   try {
-    const parsed = JSON.parse(rawText.trim());
-    if (!Array.isArray(parsed)) throw new Error('not an array');
-    ingredients = parsed.filter((s): s is string => typeof s === 'string');
-  } catch {
-    return c.json({ error: 'gemini_parse_error', raw: rawText.slice(0, 300) }, 502);
+    ingredients = await aiJson(
+      c.env,
+      { system: SHOPPING_LIST_PROMPT, prompt: cached, temperature: 0.3 },
+      (value) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : null),
+    );
+  } catch (error) {
+    if (error instanceof AiError) return c.json({ error: error.code }, 502);
+    throw error;
   }
 
   const supabase = createSupabase(c.env);

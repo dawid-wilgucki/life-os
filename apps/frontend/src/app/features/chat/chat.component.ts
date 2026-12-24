@@ -15,6 +15,7 @@ interface DisplayMessage {
   role: 'user' | 'model';
   text: string;
   actions?: string[];
+  model?: string;
 }
 
 @Component({
@@ -32,7 +33,7 @@ interface DisplayMessage {
         <h1 class="flex items-center gap-2 text-base font-semibold">
           <span>✨</span> Asystent Life.OS
         </h1>
-        <p class="text-xs text-slate-500">Gemini 3.5 Flash · kontekst na żywo</p>
+        <p class="text-xs text-slate-500">Kontekst na żywo · Cloudflare AI, zapasowo Gemini</p>
       </div>
 
       <!-- Messages -->
@@ -72,6 +73,7 @@ interface DisplayMessage {
                   }
                 </div>
               }
+              @if (msg.model) { <p class="mt-1.5 text-[10px] text-slate-500">{{ msg.model }}</p> }
             </div>
           </div>
         }
@@ -159,7 +161,7 @@ export class ChatComponent {
       next: (res) => {
         this.messages.update((prev) => [
           ...prev,
-          { role: 'model', text: res.reply, actions: res.actions_taken },
+          { role: 'model', text: res.reply, actions: res.actions_taken, model: res.model },
         ]);
         this.loading.set(false);
         this.scrollToBottom();

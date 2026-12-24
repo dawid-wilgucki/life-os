@@ -43,7 +43,7 @@ import { ApiService } from '../../core/api.service';
         <p class="mt-2 text-xs italic text-slate-400">{{ outfit()!.note }}</p>
         <div class="mt-1 text-xs text-slate-500">Na dziś: {{ outfit()!.temp_range }}</div>
       } @else if (error()) {
-        <p class="text-sm text-slate-500">Brak garderoby lub klucza Gemini.</p>
+        <p class="text-sm text-slate-500">Brak garderoby albo asystent AI chwilowo nie odpowiada.</p>
       }
     </section>
   `,

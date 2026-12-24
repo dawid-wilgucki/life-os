@@ -57,7 +57,7 @@ import { ApiService } from '../../core/api.service';
           Kliknij ↺ aby wygenerować jadłospis na podstawie listy zakupów.
         </p>
       } @else if (loading()) {
-        <p class="text-sm text-slate-500 animate-pulse">Generuję jadłospis przez Gemini…</p>
+        <p class="text-sm text-slate-500 animate-pulse">Generuję jadłospis…</p>
       } @else {
         <!-- Horizontal scroll on mobile, grid on desktop -->
         <div class="flex gap-2 overflow-x-auto pb-1">
@@ -132,9 +132,8 @@ export class MealPlanWidgetComponent implements OnInit {
         console.error('meal-plan error:', e);
         const code = e?.error?.error ?? 'unknown';
         const messages: Record<string, string> = {
-          gemini_not_configured: 'Brak klucza GEMINI_API_KEY — skonfiguruj go w .dev.vars.',
-          gemini_error: 'Błąd połączenia z Gemini. Sprawdź klucz API i spróbuj ponownie.',
-          gemini_parse_error: 'Gemini zwrócił niepoprawną odpowiedź. Spróbuj wygenerować ponownie.',
+          ai_unavailable: 'Asystent AI chwilowo nie odpowiada. Spróbuj ponownie.',
+          ai_invalid_response: 'Asystent AI zwrócił niepoprawną odpowiedź. Spróbuj wygenerować ponownie.',
         };
         this.error.set(messages[code] ?? 'Nieznany błąd generowania jadłospisu.');
         this.loading.set(false);
@@ -163,7 +162,7 @@ export class MealPlanWidgetComponent implements OnInit {
         const messages: Record<string, string> = {
           no_meal_plan: 'Błąd: brak wygenerowanego jadłospisu. Wygeneruj najpierw jadłospis.',
           shopping_list_not_found: 'Błąd: nie znaleziono listy zakupów w bazie.',
-          gemini_error: 'Błąd połączenia z Gemini. Spróbuj ponownie.',
+          ai_unavailable: 'Asystent AI chwilowo nie odpowiada. Spróbuj ponownie.',
         };
         this.showToast(messages[code] ?? 'Błąd podczas generowania listy zakupów.');
         this.addingToList.set(false);

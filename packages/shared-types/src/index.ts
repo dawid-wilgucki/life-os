@@ -451,7 +451,7 @@ export interface CreateListItemInput {
 }
 
 // ============================================================================
-// Meal Plan (Gemini-generated 7-day plan)
+// Meal Plan (AI-generated 7-day plan)
 // ============================================================================
 
 export interface MealDay {
@@ -470,7 +470,7 @@ export interface MealPlan {
 }
 
 // ============================================================================
-// Wardrobe Suggestion (Gemini-powered, KV-cached)
+// Wardrobe Suggestion (AI-powered, KV-cached)
 // ============================================================================
 
 export interface WardrobeSuggestion {
@@ -490,7 +490,7 @@ export interface ShoppingListResult {
 }
 
 // ============================================================================
-// Outfit Suggestion (Gemini-powered, KV-cached daily)
+// Outfit Suggestion (AI-powered, KV-cached daily)
 // ============================================================================
 
 export interface OutfitSuggestion {
@@ -503,7 +503,7 @@ export interface OutfitSuggestion {
 }
 
 // ============================================================================
-// Day Plan (Gemini-powered, KV-cached hourly)
+// Day Plan (AI-powered, KV-cached hourly)
 // ============================================================================
 
 export interface DayPlanAlert {
@@ -557,6 +557,8 @@ export interface ChatRequest {
 export interface ChatResponse {
   reply: string;
   actions_taken: string[];
+  /** Which AI model wrote the reply. */
+  model: string;
 }
 
 // ============================================================================

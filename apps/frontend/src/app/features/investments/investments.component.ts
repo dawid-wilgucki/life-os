@@ -267,9 +267,9 @@ const RANGES: Array<{ value: InvestmentRange; label: string }> = [
               @if (r.partial) { <p class="mt-2 text-xs text-amber-200">Lista jest niepełna: część ofert z wyższą premią się nie wczytała.</p> }
               @if (r.count > 12) { <p class="mt-2 text-xs text-slate-500">Pokazano 12 z {{ r.count }} ofert. Pełna lista jest w pliku JSON.</p> }
               <div class="mt-4 border-t border-surface-800 pt-4">
-                <button class="lo-btn" [disabled]="inv.goldAnalyzing()" (click)="inv.analyzeGold(r)">{{ inv.goldAnalyzing() ? 'Analizuję…' : 'Zapytaj Gemini o okazję' }}</button>
-                @if (inv.goldAnalyzing()) { <p class="mt-3 text-xs text-slate-500">Gemini analizuje {{ r.count }} ofert...</p> }
-                @if (inv.goldAnalysis(); as analysis) { <div class="mt-3 rounded-lg bg-surface-800/70 p-4 text-sm leading-relaxed text-slate-200" style="white-space: pre-wrap"><p class="mb-3 text-[11px] font-medium uppercase tracking-wide text-slate-500">Analiza Gemini</p>{{ analysis.analysis }}</div> }
+                <button class="lo-btn" [disabled]="inv.goldAnalyzing()" (click)="inv.analyzeGold(r)">{{ inv.goldAnalyzing() ? 'Analizuję…' : 'Zapytaj AI o okazję' }}</button>
+                @if (inv.goldAnalyzing()) { <p class="mt-3 text-xs text-slate-500">AI analizuje {{ r.count }} ofert…</p> }
+                @if (inv.goldAnalysis(); as analysis) { <div class="mt-3 rounded-lg bg-surface-800/70 p-4 text-sm leading-relaxed text-slate-200" style="white-space: pre-wrap"><p class="mb-3 text-[11px] font-medium uppercase tracking-wide text-slate-500">Analiza AI</p>{{ analysis.analysis }}</div> }
               </div>
             } @else { <p class="mt-3 text-sm text-slate-500">Brak wyników dla podanych kryteriów.</p> }
           </div>
