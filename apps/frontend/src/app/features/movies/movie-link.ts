@@ -21,8 +21,8 @@ export function toHttps(text: string): string | null {
 
 /** Player address from a pasted `<iframe>` snippet or a plain link. */
 export function parseEmbed(text: string): string | null {
-  const src = text.match(/<iframe\b[^>]*?\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-  if (src) return toHttps((src[1] ?? src[2]).replace(/&amp;/g, '&'));
+  const src = text.match(/<iframe\b[^>]*?\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i);
+  if (src) return toHttps((src[1] ?? src[2] ?? src[3]).replace(/&amp;/g, '&'));
   return toHttps(text);
 }
 

@@ -8,6 +8,7 @@ it('reads the player address from an iframe or a link', () => {
   expect(parseEmbed('<iframe src="https://player.test/e/1" width="740" allowfullscreen="true"></iframe>')).toBe('https://player.test/e/1');
   expect(parseEmbed("<IFRAME width=5 src='//player.test/e/1?a=1&amp;b=2'></IFRAME>")).toBe('https://player.test/e/1?a=1&b=2');
   expect(parseEmbed('<iframe data-src="https://no.test" src="https://yes.test/"></iframe>')).toBe('https://yes.test/');
+  expect(parseEmbed('<iframe src=https://player.test/e/1 width=5></iframe>')).toBe('https://player.test/e/1');
   expect(parseEmbed('  https://player.test/e/1 ')).toBe('https://player.test/e/1');
 });
 

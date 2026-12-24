@@ -25,14 +25,20 @@ const EMPTY: MovieDraft = { title: '', pageUrl: '', embedUrl: '', posterUrl: '' 
           <h1 class="min-w-0 truncate text-lg font-semibold" [title]="m.title">{{ m.title }}</h1>
         </div>
 
-        <iframe
-          class="aspect-video w-full rounded-lg bg-black"
-          [src]="playerSrc()"
-          [title]="m.title"
-          allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-          allowfullscreen
-          referrerpolicy="no-referrer"
-        ></iframe>
+        @if (playerSrc(); as src) {
+          <iframe
+            class="aspect-video w-full rounded-lg bg-black"
+            [src]="src"
+            [title]="m.title"
+            allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+            allowfullscreen
+            referrerpolicy="no-referrer"
+          ></iframe>
+        } @else {
+          <p class="lo-card p-5 text-sm text-slate-300">
+            Ten film nie ma zapisanego odtwarzacza. Obejrzysz go na stronie filmu.
+          </p>
+        }
 
         <div class="mt-4 flex flex-wrap items-center gap-3">
           <label class="flex items-center gap-2 text-sm text-slate-400">
@@ -54,12 +60,12 @@ const EMPTY: MovieDraft = { title: '', pageUrl: '', embedUrl: '', posterUrl: '' 
             <a class="lo-btn-ghost" [href]="m.pageUrl" target="_blank" rel="noopener noreferrer">Otwórz stronę filmu ↗</a>
           }
           @if (m.status === 'watched') {
-            <button class="lo-btn-ghost" (click)="svc.update(m.id, { status: 'watching' })">Cofnij „Obejrzane”</button>
+            <button class="lo-btn-ghost" (click)="setStatus(m, 'watching')">Cofnij „Obejrzane”</button>
           } @else {
             <button class="lo-btn px-4" (click)="markWatched(m)">✓ Obejrzane</button>
           }
         </div>
-        @if (m.pageUrl) {
+        @if (m.pageUrl && playerSrc()) {
           <p class="mt-3 text-xs text-slate-500">
             Film się nie ładuje? Adres odtwarzacza mógł wygasnąć. Otwórz stronę filmu i zapisz go ponownie.
           </p>
@@ -240,17 +246,19 @@ export class MoviesComponent implements OnInit {
   }
 
   open(m: Movie): void {
-    if (!m.embedUrl) {
-      window.open(m.pageUrl, '_blank', 'noopener,noreferrer');
-      return;
-    }
     this.playingId.set(m.id);
-    if (m.status === 'to_watch') this.svc.update(m.id, { status: 'watching' });
+    if (m.status === 'to_watch') this.setStatus(m, 'watching');
   }
 
   markWatched(m: Movie): void {
-    this.svc.update(m.id, { status: 'watched' });
+    this.setStatus(m, 'watched');
     this.playingId.set(null);
+  }
+
+  /** Switches the tab too, so the film is still in view when the list comes back. */
+  setStatus(m: Movie, status: MovieStatus): void {
+    this.svc.update(m.id, { status });
+    this.tab.set(status);
   }
 
   setNumber(m: Movie, key: 'season' | 'episode', event: Event): void {
