@@ -33,7 +33,7 @@ life-os/
 │       │   ├── shelly/  # Shelly: normalisation, rules, alerts, backfill
 │       │   ├── lib/     # google, supabase, jwt, telegram
 │       │   └── middleware/
-│       └── migrations/  # Supabase SQL (0001..0017)
+│       └── migrations/  # Supabase SQL (0001..0018)
 └── packages/
     └── shared-types/    # shared TypeScript interfaces (frontend + api)
 ```
@@ -100,7 +100,7 @@ Non-secret vars (`FRONTEND_ORIGIN`) live in `apps/api/wrangler.toml`.
 
 ## 4. Database migrations
 
-Apply the SQL in `apps/api/migrations/` in order (0001 → 0017) via the Supabase
+Apply the SQL in `apps/api/migrations/` in order (0001 → 0018) via the Supabase
 SQL editor or CLI. See [`apps/api/migrations/README.md`](apps/api/migrations/README.md).
 RLS is enabled on every table with no policies, so only the Worker's
 service-role key can read/write.
@@ -242,6 +242,7 @@ GET    /api/investments/gold
 GET    /api/wardrobe · GET /api/wardrobe/photo/:name
 GET/POST /api/trips · POST /api/trips/import-email
 GET/POST /api/maintenance · PATCH /api/maintenance/:id
+GET/POST /api/movies · PATCH/DELETE /api/movies/:id
 GET/POST /api/habits · POST/DELETE /api/habits/:id/check
 GET    /api/shelly/overview · POST /api/shelly/refresh
 GET    /api/shelly/devices/:id/series?range=24h|30d|12m
