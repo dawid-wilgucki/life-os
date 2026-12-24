@@ -4,6 +4,8 @@ import type { SessionPayload } from './lib/jwt';
 export interface Env {
   // Bindings
   TOKENS: KVNamespace;
+  /** Cloudflare Workers AI. */
+  AI: Ai;
 
   // Vars
   FRONTEND_ORIGIN: string;
@@ -17,7 +19,7 @@ export interface Env {
   JWT_SECRET: string;
   TELEGRAM_BOT_TOKEN: string;
   TELEGRAM_CHAT_ID: string;
-  /** Google AI Studio key — used for meal-plan and wardrobe suggestion endpoints. */
+  /** Google AI Studio key: the fallback when Workers AI fails or its daily allowance runs out. */
   GEMINI_API_KEY?: string;
   /** Google Calendar IDs for shared parent calendars (optional). */
   PARENT_MOM_CALENDAR_ID?: string;

@@ -3,7 +3,7 @@ import type { AppContext, Env } from '../types';
 import { requireAuth } from '../middleware/auth';
 import { createSupabase } from '../lib/supabase';
 import { googleFetch } from '../lib/google';
-import { geminiGenerate } from '../lib/gemini';
+import { AiError, aiJson } from '../lib/ai';
 
 const TASKS_API = 'https://tasks.googleapis.com/tasks/v1';
 const CAL_API = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
@@ -155,8 +155,6 @@ dayPlanRouter.get('/', async (c) => {
     if (cached) return c.json({ ...JSON.parse(cached), cached: true });
   }
 
-  if (!c.env.GEMINI_API_KEY) return c.json({ error: 'gemini_not_configured' }, 503);
-
   const timeMin = now.toISOString();
   const timeMax = new Date(now.getTime() + 3 * 24 * 3600 * 1000).toISOString();
   const supabase = createSupabase(c.env);
@@ -174,28 +172,17 @@ dayPlanRouter.get('/', async (c) => {
     habits,
   };
 
-  const geminiRes = await geminiGenerate(c.env, {
-    system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
-    contents: [{ parts: [{ text: JSON.stringify(userPayload) }] }],
-    generationConfig: { responseMimeType: 'application/json', temperature: 0.6 },
-  });
-  if (!geminiRes.ok) {
-    const detail = await geminiRes.text();
-    console.error('Gemini day-plan error:', geminiRes.status, detail);
-    return c.json({ error: 'gemini_error', status: geminiRes.status, detail }, 502);
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const geminiData = (await geminiRes.json()) as any;
-  const rawText: string = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let plan: Record<string, any>;
   try {
-    plan = JSON.parse(rawText.trim());
-    if (!Array.isArray(plan.plan)) throw new Error('invalid shape');
-  } catch {
-    return c.json({ error: 'gemini_parse_error', raw: rawText.slice(0, 300) }, 502);
+    plan = await aiJson(
+      c.env,
+      { system: SYSTEM_PROMPT, prompt: JSON.stringify(userPayload), temperature: 0.6 },
+      (value) => (Array.isArray(value.plan) ? { ...value, alerts: Array.isArray(value.alerts) ? value.alerts : [] } : null),
+    );
+  } catch (error) {
+    if (error instanceof AiError) return c.json({ error: error.code }, 502);
+    throw error;
   }
 
   await c.env.TOKENS.put(cacheKey, JSON.stringify(plan), { expirationTtl: 3600 });

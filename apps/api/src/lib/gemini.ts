@@ -1,9 +1,9 @@
 import type { Env } from '../types';
 
-/** Primary model; no announced shutdown date as of mid-2026. */
-const PRIMARY_MODEL = 'gemini-3.5-flash';
+/** Google already routes the older 3.5-flash and 2.5-flash names to these two. */
+const PRIMARY_MODEL = 'gemini-3.6-flash';
 /** Fallback used when the primary is overloaded (HTTP 429/503). */
-const FALLBACK_MODEL = 'gemini-2.5-flash';
+const FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 
 /** Retries per model on transient overload before moving on. */
 const MAX_RETRIES = 2;

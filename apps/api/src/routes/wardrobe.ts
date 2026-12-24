@@ -4,7 +4,7 @@ import type { AppContext, Env } from '../types';
 import { requireAuth } from '../middleware/auth';
 import { googleFetch } from '../lib/google';
 import { verifySession } from '../lib/jwt';
-import { geminiGenerate } from '../lib/gemini';
+import { AiError, aiJson } from '../lib/ai';
 
 const DRIVE = 'https://www.googleapis.com/drive/v3/files';
 const DRIVE_UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
@@ -149,7 +149,7 @@ async function sha256hex(text: string): Promise<string> {
     .join('');
 }
 
-// GET /api/wardrobe/suggestion — Gemini-powered purchase recommendation, KV-cached by wardrobe hash.
+// GET /api/wardrobe/suggestion — AI purchase recommendation, KV-cached by wardrobe hash.
 wardrobeRouter.get('/suggestion', async (c) => {
   const accountId = c.get('session').sub;
   const fileId = await findFileId(c.env, accountId, WARDROBE_JSON);
@@ -171,36 +171,21 @@ wardrobeRouter.get('/suggestion', async (c) => {
     }
   }
 
-  if (!c.env.GEMINI_API_KEY) return c.json({ error: 'gemini_not_configured' }, 503);
-
   const wardrobe = normalize(JSON.parse(rawJson));
   const allItems = (Object.keys(wardrobe) as WardrobeSection[])
     .flatMap((s) => wardrobe[s].map((i) => `${s}: ${i.nazwa}`))
     .join('\n');
 
-  const geminiRes = await geminiGenerate(c.env, {
-    system_instruction: { parts: [{ text: WARDROBE_SUGGEST_PROMPT }] },
-    contents: [{ parts: [{ text: `Moja garderoba:\n${allItems}` }] }],
-    generationConfig: {
-      responseMimeType: 'application/json',
-      temperature: 0.5,
-    },
-  });
-  if (!geminiRes.ok) {
-    const detail = await geminiRes.text();
-    console.error('Gemini wardrobe-suggest error:', geminiRes.status, detail);
-    return c.json({ error: 'gemini_error', status: geminiRes.status, detail }, 502);
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const geminiData = (await geminiRes.json()) as any;
-  const rawText: string = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-
   let suggestion: Omit<WardrobeSuggestion, 'cached'>;
   try {
-    suggestion = JSON.parse(rawText.trim());
-  } catch {
-    return c.json({ error: 'gemini_parse_error', raw: rawText.slice(0, 200) }, 502);
+    suggestion = await aiJson(
+      c.env,
+      { system: WARDROBE_SUGGEST_PROMPT, prompt: `Moja garderoba:\n${allItems}`, temperature: 0.5 },
+      (value) => (value.item && value.reason ? value : null),
+    );
+  } catch (error) {
+    if (error instanceof AiError) return c.json({ error: error.code }, 502);
+    throw error;
   }
 
   // Store with no TTL — only invalidated when the wardrobe hash changes.
@@ -223,7 +208,7 @@ ZASADY:
 Zwróć WYŁĄCZNIE czysty JSON. Pierwszy znak to "{", ostatni "}".
 Format: {"top":"nazwa bluzki","bottom":"nazwa spodni","shoes":"nazwa butów","note":"1-2 zdania stylistycznego komentarza","temp_range":"np. 18–22°C"}`;
 
-// GET /api/wardrobe/outfit-suggestion — Gemini daily outfit recommendation (cached per day in KV).
+// GET /api/wardrobe/outfit-suggestion — AI daily outfit recommendation (cached per day in KV).
 wardrobeRouter.get('/outfit-suggestion', async (c) => {
   const accountId = c.get('session').sub;
   const today = new Date().toISOString().slice(0, 10);
@@ -234,8 +219,6 @@ wardrobeRouter.get('/outfit-suggestion', async (c) => {
     const cached = await c.env.TOKENS.get(cacheKey);
     if (cached) return c.json({ ...JSON.parse(cached), cached: true });
   }
-
-  if (!c.env.GEMINI_API_KEY) return c.json({ error: 'gemini_not_configured' }, 503);
 
   // Fetch current weather using saved location (fallback to Bircza).
   const locRaw = await c.env.TOKENS.get(`weather_location:${accountId}`);
@@ -257,7 +240,7 @@ wardrobeRouter.get('/outfit-suggestion', async (c) => {
   if (!fetched) return c.json({ error: 'wardrobe_json_not_found' }, 404);
   const wardrobe = normalize(fetched.raw);
 
-  // Build wardrobe text list for Gemini prompt.
+  // Build wardrobe text list for the prompt.
   const allItems = (Object.keys(wardrobe) as WardrobeSection[])
     .flatMap((s) => wardrobe[s].map((i) => `${s}: ${i.nazwa}`))
     .join('\n');
@@ -279,28 +262,17 @@ wardrobeRouter.get('/outfit-suggestion', async (c) => {
   const userPrompt =
     `Pogoda dziś: ${weatherDesc}\nMoja garderoba:\n${allItems}${recentNote}`;
 
-  const geminiRes = await geminiGenerate(c.env, {
-    system_instruction: { parts: [{ text: OUTFIT_PROMPT }] },
-    contents: [{ parts: [{ text: userPrompt }] }],
-    generationConfig: { responseMimeType: 'application/json', temperature: 0.8 },
-  });
-  if (!geminiRes.ok) {
-    const detail = await geminiRes.text();
-    console.error('Gemini outfit error:', geminiRes.status, detail);
-    return c.json({ error: 'gemini_error', status: geminiRes.status, detail }, 502);
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const geminiData = (await geminiRes.json()) as any;
-  const rawText: string = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let suggestion: Record<string, any>;
   try {
-    suggestion = JSON.parse(rawText.trim());
-    if (!suggestion.top || !suggestion.bottom) throw new Error('invalid shape');
-  } catch {
-    return c.json({ error: 'gemini_parse_error', raw: rawText.slice(0, 300) }, 502);
+    suggestion = await aiJson(
+      c.env,
+      { system: OUTFIT_PROMPT, prompt: userPrompt, temperature: 0.8 },
+      (value) => (value.top && value.bottom ? value : null),
+    );
+  } catch (error) {
+    if (error instanceof AiError) return c.json({ error: error.code }, 502);
+    throw error;
   }
 
   await c.env.TOKENS.put(cacheKey, JSON.stringify(suggestion), { expirationTtl: 24 * 3600 });

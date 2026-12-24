@@ -8,7 +8,7 @@ import type {
 import type { AppContext } from '../types';
 import { requireAuth } from '../middleware/auth';
 import { GoldOffersUnavailableError, checkGold } from '../lib/gold';
-import { geminiGenerate } from '../lib/gemini';
+import { AiError, aiText } from '../lib/ai';
 import { marketSeriesBody, searchMarketSymbols } from '../lib/market-data';
 import { createSupabase } from '../lib/supabase';
 import { fetchMyfundPortfolios } from '../lib/myfund';
@@ -176,10 +176,9 @@ investmentsRouter.post('/gold/check', async (c) => {
   }
 });
 
-// POST /api/investments/gold/analyze — Gemini analysis of NumiTracker offers.
+// POST /api/investments/gold/analyze — AI analysis of NumiTracker offers.
 // Body: { offers: GoldOffer[], spotPlnPerGram: number | null }
 investmentsRouter.post('/gold/analyze', async (c) => {
-  if (!c.env.GEMINI_API_KEY) return c.json({ error: 'gemini_not_configured' }, 503);
 
   const body = await c.req
     .json<{ offers?: GoldOffer[]; spotPlnPerGram?: number | null }>()
@@ -226,22 +225,11 @@ Porównaj dostępne monety bulionowe i sztabki. Która kategoria ma teraz niższ
 REKOMENDACJA
 Czy warto kupować teraz, czy lepiej poczekać? Podaj konkretne sugestie dla różnych budżetów (np. do 1000 zł, do 3000 zł, powyżej 5000 zł). Na co zwrócić szczególną uwagę przy zakupie?`;
 
-  const res = await geminiGenerate(c.env, {
-    contents: [{ role: 'user', parts: [{ text: prompt }] }],
-    generationConfig: { temperature: 0.3, maxOutputTokens: 2000 },
-  });
-
-  if (!res.ok) {
-    const detail = await res.text();
-    console.error('Gemini gold analyze error:', res.status, detail);
-    return c.json({ error: 'gemini_error', detail }, 502);
+  try {
+    const result: GoldAnalysisResult = { analysis: await aiText(c.env, { prompt, temperature: 0.3 }) };
+    return c.json(result);
+  } catch (error) {
+    if (error instanceof AiError) return c.json({ error: error.code }, 502);
+    throw error;
   }
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const data = (await res.json()) as any;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const analysis: string = data?.candidates?.[0]?.content?.parts?.find((p: any) => p.text)?.text ?? '';
-
-  const result: GoldAnalysisResult = { analysis };
-  return c.json(result);
 });

@@ -26,7 +26,7 @@ import { ApiService } from '../../core/api.service';
       </header>
 
       @if (loading() && !plan()) {
-        <p class="text-sm text-slate-500 animate-pulse">Układam plan dnia przez Gemini…</p>
+        <p class="text-sm text-slate-500 animate-pulse">Układam plan dnia…</p>
       } @else if (error()) {
         <div class="space-y-2">
           <p class="text-sm text-red-400">{{ error() }}</p>
@@ -97,9 +97,8 @@ export class DayPlanWidgetComponent implements OnInit {
         console.error('day-plan error:', e);
         const code = e?.error?.error ?? 'unknown';
         const messages: Record<string, string> = {
-          gemini_not_configured: 'Brak klucza GEMINI_API_KEY — skonfiguruj go w środowisku.',
-          gemini_error: 'Błąd połączenia z Gemini. Spróbuj ponownie.',
-          gemini_parse_error: 'Gemini zwrócił niepoprawną odpowiedź. Odśwież plan.',
+          ai_unavailable: 'Asystent AI chwilowo nie odpowiada. Spróbuj ponownie.',
+          ai_invalid_response: 'Asystent AI zwrócił niepoprawną odpowiedź. Odśwież plan.',
         };
         this.error.set(messages[code] ?? 'Nie udało się wczytać planu dnia.');
         this.loading.set(false);
