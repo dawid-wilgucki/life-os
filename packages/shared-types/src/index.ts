@@ -883,3 +883,14 @@ export interface CreateShellyPeriodInput {
   alertOnActivity?: boolean;
   note?: string;
 }
+
+// ============================================================================
+// Camera
+// ============================================================================
+
+/** Lets the browser open the video straight from the bridge at home. */
+export interface CameraSession {
+  baseUrl: string;
+  /** Valid for two minutes; needed only to connect. */
+  token: string;
+}

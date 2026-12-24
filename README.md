@@ -81,6 +81,8 @@ cp apps/api/.dev.vars.example apps/api/.dev.vars
 | `TWELVE_DATA_API_KEY`       | optional personal/internal market data; Yahoo Finance fallback remains available |
 | `MYFUND_API_KEY`            | optional myfund read-only key; Worker only, never exposed to the SPA |
 | `MYFUND_PORTFOLIOS`         | portfolio names exactly as in myfund, as a JSON array: `["Portfolio A","Portfolio B"]` |
+| `CAMERA_BASE_URL`           | optional; camera bridge address inside your Tailscale network |
+| `CAMERA_BRIDGE_SECRET`      | optional; same value as in the bridge, signs short-lived video tokens |
 
 Non-secret vars (`FRONTEND_ORIGIN`) live in `apps/api/wrangler.toml`.
 
@@ -245,6 +247,7 @@ GET    /api/shelly/overview · POST /api/shelly/refresh
 GET    /api/shelly/devices/:id/series?range=24h|30d|12m
 POST   /api/shelly/devices · PATCH/DELETE /api/shelly/devices/:id
 POST   /api/shelly/devices/:id/periods · DELETE /api/shelly/periods/:id
+GET    /api/camera   (bridge address + 2-minute token)
 GET    /hooks/shelly/:secret   (device webhooks, secret in path)
 ```
 
