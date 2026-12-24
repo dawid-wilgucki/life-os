@@ -80,6 +80,7 @@ cp apps/api/.dev.vars.example apps/api/.dev.vars
 | `SHELLY_WEBHOOK_SECRET`     | optional, random string; enables `/hooks/shelly/<secret>`  |
 | `TWELVE_DATA_API_KEY`       | optional personal/internal market data; Yahoo Finance fallback remains available |
 | `MYFUND_API_KEY`            | optional myfund read-only key; Worker only, never exposed to the SPA |
+| `MYFUND_PORTFOLIOS`         | portfolio names exactly as in myfund, as a JSON array: `["Portfolio A","Portfolio B"]` |
 
 Non-secret vars (`FRONTEND_ORIGIN`) live in `apps/api/wrangler.toml`.
 

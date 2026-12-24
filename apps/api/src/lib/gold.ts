@@ -1,9 +1,6 @@
 // Port logiki gold-tracker (Cloudflare Worker) do life-os — wersja on-demand.
 // Źródło: gold-tracker/src/index.ts. Pominięto warstwę Telegrama i KV (dedup
 // alertów potrzebny tylko w cronie). Tu liczy się czysty wynik `/check`.
-//
-// Niepewne elementy API NumiTrackera (jedno miejsce):
-//   • produkt nie ma pola wagi — wagę parsujemy z `title` (parseWeightGrams).
 
 import type { GoldCheckResult, GoldOffer } from '@life-os/shared-types';
 
@@ -27,6 +24,7 @@ interface NumiProduct {
   slug: string;
   price: number;
   over_spot: number;
+  weight?: { mapping_to_gram?: number | null } | null;
   buy_offers_data: BuyOffersData | null;
 }
 
@@ -70,58 +68,55 @@ async function fetchSpotPrice(): Promise<number | null> {
 // over_spot, so anything past this can be ignored.
 const MAX_OVER_SPOT_PERCENT = 10.0;
 const MAX_API_PAGES = 5;
+const NUMI_TIMEOUT_MS = 10_000;
 
-async function fetchNumiProducts(maxPrice = 2000): Promise<NumiProduct[]> {
-  const baseUrl =
+/** NumiTracker did not answer, which is not the same as "no offers match". */
+export class GoldOffersUnavailableError extends Error {}
+
+async function fetchNumiPage(maxPrice: number, offset: number): Promise<NumiApiResponse> {
+  const url =
     'https://numitracker.com/api/products' +
-    `?metal_type=zloto&max_price=${maxPrice}&order_by=over_spot_asc&offers_country=PL&limit=100`;
+    `?metal_type=zloto&max_price=${maxPrice}&order_by=over_spot_asc&offers_country=PL&limit=100&offset=${offset}`;
+  const res = await fetch(url, {
+    headers: {
+      Accept: 'application/json',
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+      Referer: 'https://numitracker.com/produkty/zloto',
+    },
+    signal: AbortSignal.timeout(NUMI_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`http_${res.status}`);
+  const body = (await res.json()) as NumiApiResponse;
+  if (body.status !== 'success' || !Array.isArray(body.data)) throw new Error('unexpected_response');
+  return body;
+}
 
-  const headers = {
-    Accept: 'application/json',
-    'User-Agent':
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
-    Referer: 'https://numitracker.com/produkty/zloto',
-  };
-
+/** `partial` is set when a later page failed; the pages are sorted, so the best offers are still there. */
+async function fetchNumiProducts(
+  maxPrice: number,
+  maxPremium: number | null,
+): Promise<{ products: NumiProduct[]; partial: boolean }> {
+  const premiumLimit = Math.max(MAX_OVER_SPOT_PERCENT, maxPremium ?? 0);
   const products: NumiProduct[] = [];
+  let offset = 0;
 
-  try {
-    let offset = 0;
-
-    for (let page = 0; page < MAX_API_PAGES; page++) {
-      const res = await fetch(`${baseUrl}&offset=${offset}`, { headers });
-
-      if (!res.ok) {
-        console.log(`NumiTracker API error: ${res.status}`);
-        break;
-      }
-
-      const body = (await res.json()) as NumiApiResponse;
-
-      if (body.status !== 'success' || !Array.isArray(body.data)) {
-        console.log(`NumiTracker API unexpected response: status=${body.status}`);
-        break;
-      }
-
-      products.push(...body.data);
-
-      const last = body.data[body.data.length - 1];
-      if (
-        !body.meta?.has_more ||
-        body.meta.next_offset === null ||
-        (last && last.over_spot > MAX_OVER_SPOT_PERCENT)
-      ) {
-        break;
-      }
-      offset = body.meta.next_offset;
+  for (let page = 0; page < MAX_API_PAGES; page++) {
+    let body: NumiApiResponse;
+    try {
+      body = await fetchNumiPage(maxPrice, offset);
+    } catch (err) {
+      console.warn(`NumiTracker page ${page + 1} failed: ${err}`);
+      if (!products.length) throw new GoldOffersUnavailableError();
+      return { products, partial: true };
     }
+    products.push(...body.data);
 
-    console.log(`NumiTracker: found ${products.length} products`);
-    return products;
-  } catch (err) {
-    console.log(`NumiTracker fetch/parse failed: ${err}`);
-    return products;
+    const last = body.data[body.data.length - 1];
+    if (!body.meta?.has_more || body.meta.next_offset === null || (last && last.over_spot > premiumLimit)) break;
+    offset = body.meta.next_offset;
   }
+  return { products, partial: false };
 }
 
 // ─── Waga z tytułu ─────────────────────────────────────────────────────────────
@@ -129,6 +124,7 @@ async function fetchNumiProducts(maxPrice = 2000): Promise<NumiProduct[]> {
 const OZ_TO_GRAMS = 31.1035;
 
 /**
+ * Zapas na wypadek braku wagi w API: tytuły bywają mylące („25x1g”) albo jej nie podają („20 dolarów”).
  * Wyciąga wagę produktu z tytułu w gramach.
  * Obsługuje: "1 g", "1g", "0,5 g", "1/2 oz", "1/12 oz", "1 oz", "1 uncja".
  * Uncje przeliczane × 31,1035. Przecinek dziesiętny traktowany jak kropka.
@@ -173,10 +169,10 @@ export async function checkGold(
   maxPrice: number,
   maxPremium: number | null,
 ): Promise<GoldCheckResult> {
-  const [spot, products] = await Promise.all([fetchSpotPrice(), fetchNumiProducts(maxPrice)]);
+  const [spot, { products, partial }] = await Promise.all([fetchSpotPrice(), fetchNumiProducts(maxPrice, maxPremium)]);
 
   let offers: GoldOffer[] = products.map((p) => {
-    const grams = parseWeightGrams(p.title);
+    const grams = p.weight?.mapping_to_gram || parseWeightGrams(p.title);
     const premiumVsNbp =
       grams !== null && grams > 0 && spot !== null ? (p.price / grams / spot - 1) * 100 : null;
     return {
@@ -201,5 +197,6 @@ export async function checkGold(
     spotPlnPerGram: spot,
     count: offers.length,
     offers,
+    ...(partial ? { partial } : {}),
   };
 }

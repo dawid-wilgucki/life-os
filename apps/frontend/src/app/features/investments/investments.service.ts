@@ -43,6 +43,7 @@ export class InvestmentsService {
   readonly goldChecking = signal(false);
   readonly goldAnalysis = signal<GoldAnalysisResult | null>(null);
   readonly goldAnalyzing = signal(false);
+  readonly goldError = signal<string | null>(null);
   readonly searchResults = signal<MarketSymbolSearchResult[]>([]);
   readonly searchLoading = signal(false);
   readonly searchCompleted = signal(false);
@@ -50,6 +51,8 @@ export class InvestmentsService {
   readonly saveStatus = signal<'saved' | 'saving' | 'local'>('local');
   readonly myfundSummary = signal<MyfundPortfolioSummary | null>(null);
   readonly myfundLoading = signal(false);
+  /** The server gave no usable answer, so nothing is known about the configuration. */
+  readonly myfundFailed = signal(false);
 
   /**
    * Shows the locally saved view at once, then switches if the server has a
@@ -152,15 +155,15 @@ export class InvestmentsService {
 
   loadMyfund(): void {
     this.myfundLoading.set(true);
+    this.myfundFailed.set(false);
     this.api.get<MyfundPortfolioSummary>('/api/investments/myfund/summary')
       .pipe(finalize(() => this.myfundLoading.set(false)))
       .subscribe({
         next: (summary) => this.myfundSummary.set(summary),
         error: (error) => {
           const body = error?.error as MyfundPortfolioSummary | undefined;
-          this.myfundSummary.set(body && typeof body.configured === 'boolean'
-            ? body
-            : { configured: false, portfolios: [], source: null, errors: [] });
+          if (typeof body?.configured === 'boolean') this.myfundSummary.set(body);
+          else this.myfundFailed.set(true);
         },
       });
   }
@@ -168,18 +171,32 @@ export class InvestmentsService {
   checkGold(maxPrice: number, maxPremium: number | null): void {
     this.goldChecking.set(true);
     this.goldAnalysis.set(null);
+    this.goldError.set(null);
     this.api.post<GoldCheckResult>('/api/investments/gold/check', { maxPrice, maxPremium })
       .pipe(finalize(() => this.goldChecking.set(false)))
-      .subscribe({ next: (result) => this.goldCheck.set(result) });
+      .subscribe({
+        next: (result) => this.goldCheck.set(result),
+        error: (error) => {
+          // Old results under new criteria would look like the answer.
+          this.goldCheck.set(null);
+          this.goldError.set(error?.error?.error === 'gold_offers_unavailable'
+            ? 'NumiTracker nie odpowiada, więc nie wiadomo, czy są pasujące oferty. Spróbuj ponownie za chwilę.'
+            : 'Nie udało się sprawdzić ofert. Sprawdź połączenie i spróbuj ponownie.');
+        },
+      });
   }
 
   analyzeGold(check: GoldCheckResult): void {
     this.goldAnalyzing.set(true);
+    this.goldError.set(null);
     this.api.post<GoldAnalysisResult>('/api/investments/gold/analyze', {
       offers: check.offers,
       spotPlnPerGram: check.spotPlnPerGram,
     }).pipe(finalize(() => this.goldAnalyzing.set(false)))
-      .subscribe({ next: (result) => this.goldAnalysis.set(result) });
+      .subscribe({
+        next: (result) => this.goldAnalysis.set(result),
+        error: () => this.goldError.set('Analiza ofert jest teraz niedostępna. Spróbuj ponownie za chwilę.'),
+      });
   }
 
   search(query: string): void {

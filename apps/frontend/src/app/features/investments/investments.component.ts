@@ -62,14 +62,15 @@ const RANGES: Array<{ value: InvestmentRange; label: string }> = [
               }
               <p class="mt-2 text-sm text-slate-400">
                 @if (inv.myfundLoading()) { Pobieram bieżące wartości z myfund… }
+                @else if (inv.myfundFailed()) { Nie udało się połączyć z serwerem.{{ latestAsOf() ? ' Widoczne są dane z ' + latestAsOf() + '.' : '' }} Spróbuj ponownie przyciskiem „Odśwież”. }
                 @else if (latestAsOf()) { Dane z {{ latestAsOf() }} · myfund }
-                @else if (inv.myfundSummary()?.configured === false) { Dodaj sekret API w Cloudflare Worker, aby pobrać wartości portfeli. }
+                @else if (missingSecrets()) { Ustaw w Cloudflare Worker: {{ missingSecrets() }}. }
                 @else { Bieżące wartości portfeli z myfund. }
               </p>
               <app-portfolio-allocation class="mt-5 block" [portfolios]="portfolioValues()" />
               @if (inv.myfundSummary()?.errors?.length) {
                 <div class="mt-3 rounded-lg border border-amber-900/40 bg-amber-950/20 p-3 text-xs text-amber-200">
-                  Nie udało się odczytać: {{ portfolioErrors() }}. Sprawdź dokładne nazwy portfeli i ustawienia API myfund.
+                  Nie udało się odczytać: {{ portfolioErrors() }}.
                 </div>
               }
             </div>
@@ -78,8 +79,8 @@ const RANGES: Array<{ value: InvestmentRange; label: string }> = [
               <p class="mt-2 text-sm leading-6 text-slate-400">Klucz API jest używany wyłącznie przez backend Workera. Aplikacja odczytuje bieżącą wartość każdego portfela, bez dostępu do operacji zapisu.</p>
               @if (inv.myfundSummary()?.configured) {
                 <p class="mt-4 rounded-lg border border-emerald-900/40 bg-emerald-950/20 p-3 text-xs leading-5 text-emerald-300">Połączenie z myfund jest skonfigurowane.</p>
-              } @else {
-                <p class="mt-4 rounded-lg border border-surface-700 p-3 text-xs leading-5 text-slate-500">Po dodaniu sekretu MYFUND_API_KEY i wdrożeniu Workera pojawią się tu wartości rzeczywiste. Nie używam kwot przykładowych.</p>
+              } @else if (missingSecrets()) {
+                <p class="mt-4 rounded-lg border border-surface-700 p-3 text-xs leading-5 text-slate-500">Brakuje sekretów Workera: {{ missingSecrets() }}. Po ich dodaniu pojawią się tu wartości rzeczywiste.</p>
               }
             </aside>
           </div>
@@ -249,6 +250,7 @@ const RANGES: Array<{ value: InvestmentRange; label: string }> = [
           <label class="text-sm"><span class="block text-xs text-slate-500">Max premia % (opcjonalnie)</span><input type="number" step="0.1" class="lo-input mt-1 w-44" [(ngModel)]="premium" placeholder="np. 9" /></label>
           <button class="lo-btn" [disabled]="inv.goldChecking() || !amount" (click)="inv.checkGold(amount, premium)">{{ inv.goldChecking() ? 'Szukam…' : 'Sprawdź' }}</button>
         </div>
+        @if (inv.goldError(); as error) { <p class="mt-3 rounded-lg border border-amber-900/40 bg-amber-950/20 p-3 text-sm text-amber-200" role="alert">{{ error }}</p> }
         @if (inv.goldCheck(); as r) {
           <div class="mt-4">
             <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -262,6 +264,7 @@ const RANGES: Array<{ value: InvestmentRange; label: string }> = [
                   <tr class="border-t border-surface-800"><td class="py-2"><a class="text-sky-400 hover:underline" [href]="o.dealerUrl ?? o.numiUrl" target="_blank" rel="noopener">{{ o.title }}</a></td><td class="text-right text-slate-400">{{ o.grams !== null ? (o.grams | number: '1.0-2') + ' g' : '?' }}</td><td class="text-right">{{ o.price | number: '1.2-2' }} zł</td><td class="text-right text-amber-300">+{{ o.overSpot | number: '1.2-2' }}%</td><td class="text-slate-400">{{ o.dealer ?? '-' }}</td></tr>
                 }</tbody>
               </table></div>
+              @if (r.partial) { <p class="mt-2 text-xs text-amber-200">Lista jest niepełna: część ofert z wyższą premią się nie wczytała.</p> }
               @if (r.count > 12) { <p class="mt-2 text-xs text-slate-500">Pokazano 12 z {{ r.count }} ofert. Pełna lista jest w pliku JSON.</p> }
               <div class="mt-4 border-t border-surface-800 pt-4">
                 <button class="lo-btn" [disabled]="inv.goldAnalyzing()" (click)="inv.analyzeGold(r)">{{ inv.goldAnalyzing() ? 'Analizuję…' : 'Zapytaj Gemini o okazję' }}</button>
@@ -380,7 +383,14 @@ export class InvestmentsComponent implements OnInit, OnDestroy {
 
   selectedSymbols(): string[] { return this.prefs().selectedSymbols[this.activePreset()]; }
   portfolioValues(): MyfundPortfolioValue[] { return this.inv.myfundSummary()?.portfolios ?? []; }
-  portfolioErrors(): string { return (this.inv.myfundSummary()?.errors ?? []).map((item) => `${item.name}: ${item.error}`).join(', '); }
+  portfolioErrors(): string { return (this.inv.myfundSummary()?.errors ?? []).map((item) => `${item.name} (${this.portfolioErrorLabel(item.error)})`).join(', '); }
+  missingSecrets(): string { return (this.inv.myfundSummary()?.missingSecrets ?? []).join(', '); }
+  private portfolioErrorLabel(error: string): string {
+    if (error === 'portfolio_not_found') return 'nie ma takiego portfela, sprawdź nazwę w MYFUND_PORTFOLIOS';
+    if (error === 'myfund_api_error') return 'myfund odrzucił zapytanie, sprawdź klucz API';
+    if (error === 'invalid_portfolio_response') return 'niepełna odpowiedź myfund';
+    return 'myfund chwilowo nie odpowiada';
+  }
   latestAsOf(): string { return this.portfolioValues().map((item) => item.asOf).sort().at(-1) ?? ''; }
   saveLabel(): string { return this.inv.saveStatus() === 'saved' ? 'Zapisano' : this.inv.saveStatus() === 'saving' ? 'Zapisuję…' : 'Zapis lokalny'; }
   portfolioTotal(): number | null {

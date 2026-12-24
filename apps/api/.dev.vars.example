@@ -28,3 +28,4 @@ SHELLY_WEBHOOK_SECRET=long-random-string
 TWELVE_DATA_API_KEY=your-twelve-data-api-key
 # myfund read-only API key; never put this value in frontend code.
 MYFUND_API_KEY=your-myfund-api-key
+MYFUND_PORTFOLIOS=["Portfolio A","Portfolio B"]

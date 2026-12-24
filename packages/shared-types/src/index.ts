@@ -218,6 +218,8 @@ export interface MyfundPortfolioValue {
 
 export interface MyfundPortfolioSummary {
   configured: boolean;
+  /** Names of the Worker secrets that still have to be set. */
+  missingSecrets?: string[];
   portfolios: MyfundPortfolioValue[];
   source: 'myfund' | null;
   errors?: Array<{ name: string; error: string }>;
@@ -244,6 +246,8 @@ export interface GoldCheckResult {
   count: number;
   /** Pełna lista, posortowana rosnąco po overSpot. */
   offers: GoldOffer[];
+  /** Dalsze strony wyników się nie wczytały; oferty z najniższą premią są w komplecie. */
+  partial?: boolean;
 }
 
 export interface GoldAnalysisResult {
