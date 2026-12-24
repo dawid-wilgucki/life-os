@@ -244,6 +244,7 @@ export class ShellComponent {
     { path: 'devices', label: 'Urządzenia', icon: '🔌' },
     { path: 'camera', label: 'Kamera', icon: '📹' },
     { path: 'subscriptions', label: 'Subskrypcje', icon: '💳' },
+    { path: 'movies', label: 'Filmy', icon: '🎬' },
     { path: 'job-search', label: 'Oferty pracy', icon: '💼' },
     { path: 'chat', label: 'Asystent AI', icon: '✨' },
     { path: 'profile', label: 'O mnie', icon: '👤' },

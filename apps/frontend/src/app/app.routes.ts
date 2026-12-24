@@ -72,6 +72,11 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'movies',
+        loadComponent: () =>
+          import('./features/movies/movies.component').then((m) => m.MoviesComponent),
+      },
+      {
         path: 'job-search',
         loadComponent: () =>
           import('./features/job-search/job-search.component').then((m) => m.JobSearchComponent),

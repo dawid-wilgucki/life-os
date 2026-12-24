@@ -416,6 +416,43 @@ export interface CreateSubscriptionInput {
 }
 
 // ============================================================================
+// Movies (watchlist with an embedded player)
+// ============================================================================
+
+export type MovieStatus = 'to_watch' | 'watching' | 'watched';
+
+export interface Movie {
+  id: string;
+  title: string;
+  status: MovieStatus;
+  /** Page the film was saved from; unique, so saving it again refreshes the links. */
+  pageUrl?: string;
+  /** Player address shown in an iframe. */
+  embedUrl?: string;
+  posterUrl?: string;
+  /** Where the user stopped in a series. */
+  season?: number;
+  episode?: number;
+  createdAt: IsoDateTime;
+  updatedAt: IsoDateTime;
+}
+
+/** Needs at least one of pageUrl / embedUrl. All URLs must be https. */
+export interface SaveMovieInput {
+  title: string;
+  pageUrl?: string;
+  embedUrl?: string;
+  posterUrl?: string;
+}
+
+export interface UpdateMovieInput {
+  title?: string;
+  status?: MovieStatus;
+  season?: number | null;
+  episode?: number | null;
+}
+
+// ============================================================================
 // Lists (Google Keep-style pinned lists)
 // ============================================================================
 
