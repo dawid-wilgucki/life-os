@@ -465,8 +465,18 @@ export interface Book {
   sizeBytes: number;
   /** The cover itself comes from GET /api/books/:id/cover. */
   hasCover: boolean;
+  /** Percent read; 100 = finished. */
+  progress: number;
+  position?: BookPosition;
   createdAt: IsoDateTime;
   updatedAt: IsoDateTime;
+}
+
+/** Where the reader opens the book: a section (PDF: a page) and a place in it. */
+export interface BookPosition {
+  index: number;
+  /** 0 = its start, 1 = its end. */
+  anchor: number;
 }
 
 export interface BookShelf {
@@ -492,6 +502,8 @@ export interface SaveBookInput {
 export interface UpdateBookInput {
   title?: string;
   cover?: string;
+  progress?: number;
+  position?: BookPosition;
 }
 
 // ============================================================================

@@ -6,7 +6,7 @@ import { firstValueFrom } from 'rxjs';
 import type { Book, BookFormat } from '@life-os/shared-types';
 import { ToastService } from '../../core/toast.service';
 import { PageBackgroundComponent } from '../../shared/page-background.component';
-import { detectFormat, readCover, shrinkImage } from './book-file';
+import { detectFormat, readCover, shrinkImage, temporaryUrl } from './book-file';
 import { BookReaderComponent, positionKey } from './book-reader.component';
 import { titleFromFileName } from './book-title';
 import { BooksService } from './books.service';
@@ -93,21 +93,33 @@ const MAX_SIZE = 500 * 1024 * 1024; // same as the API
         } @else {
           <ul class="shelves">
             @for (b of svc.books(); track b.id) {
-              <li class="spot flex flex-col" [style.--i]="$index">
+              <li class="spot flex flex-col" [class.seen]="b.progress === 100" [style.--i]="$index">
                 <div class="stand">
                   <span class="light"></span>
-                  <button class="book" (click)="open(b)" [disabled]="!!busy()" [attr.aria-label]="'Otwórz: ' + b.title">
-                    <span class="line-clamp-6 px-4 text-center text-sm font-semibold">{{ b.title }}</span>
-                    @if (b.hasCover) {
-                      <img class="absolute inset-0 h-full w-full object-cover" [src]="svc.coverUrl(b)" alt="" loading="lazy" (error)="hide($event)" />
-                    }
+                  <button class="book" (click)="open(b)" [disabled]="!!busy()" [attr.aria-label]="'Otwórz: ' + b.title + progressLabel(b)">
+                    <span class="art">
+                      <span class="line-clamp-6 px-4 text-center text-sm font-semibold">{{ b.title }}</span>
+                      @if (b.hasCover) {
+                        <img class="absolute inset-0 h-full w-full object-cover" [src]="svc.coverUrl(b)" alt="" loading="lazy" (error)="hide($event)" />
+                      }
+                    </span>
                     <span class="binding"></span>
+                    @if (b.progress === 100) {
+                      <span class="tick" title="Przeczytana">
+                        <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+                      </span>
+                    } @else if (b.progress) {
+                      <span class="meter">
+                        <span class="track"><span class="fill" [style.width.%]="b.progress"></span></span>
+                        {{ b.progress }}%
+                      </span>
+                    }
                     @if (busy()?.id === b.id) {
                       <span class="absolute inset-0 flex items-center justify-center bg-black/60 text-lg font-semibold">{{ busy()?.percent }}%</span>
                     }
                   </button>
                 </div>
-                <span class="mt-10 line-clamp-2 text-sm font-medium" [title]="b.title">{{ b.title }}</span>
+                <span class="mt-10 line-clamp-2 text-sm font-medium" [class.text-slate-400]="b.progress === 100" [title]="b.title">{{ b.title }}</span>
                 <div class="mt-auto flex items-center gap-1 pt-1 text-slate-400">
                   <span class="flex-1 text-xs uppercase text-amber-300/80">{{ b.format }}</span>
                   <button class="act hover:text-white" [disabled]="!!busy()" [attr.aria-label]="'Pobierz: ' + b.title" title="Pobierz" (click)="download(b)">
@@ -313,28 +325,20 @@ export class BooksComponent implements OnInit {
   }
 
   async open(b: Book): Promise<void> {
-    if (b.format !== 'pdf') {
-      const file = await this.fetchFile(b);
-      if (file) this.reading.set({ book: b, file });
-      return;
-    }
-    // Phones usually have no PDF viewer in the browser; they open the saved file.
-    if (!navigator.pdfViewerEnabled) return this.download(b);
-    // Open the tab right away: after the download the browser would block it.
-    const tab = window.open('', '_blank');
-    if (!tab) return this.download(b);
-    tab.document.title = b.title;
-    tab.document.body.textContent = 'Wczytuję książkę…';
     const file = await this.fetchFile(b);
-    if (!file) return tab.close();
-    tab.location.href = this.temporaryUrl(file);
+    if (file) this.reading.set({ book: b, file });
+  }
+
+  progressLabel(b: Book): string {
+    if (b.progress === 100) return ' (przeczytana)';
+    return b.progress ? ` (przeczytano ${b.progress}%)` : '';
   }
 
   async download(b: Book): Promise<void> {
     const file = await this.fetchFile(b);
     if (!file) return;
     const link = document.createElement('a');
-    link.href = this.temporaryUrl(file);
+    link.href = temporaryUrl(file);
     // Characters Windows does not allow in file names.
     link.download = `${b.title.replace(/[\\/:*?"<>|]+/g, ' ').trim()}.${b.format}`;
     link.click();
@@ -351,12 +355,6 @@ export class BooksComponent implements OnInit {
     } finally {
       this.busy.set(null);
     }
-  }
-
-  private temporaryUrl(file: Blob): string {
-    const url = URL.createObjectURL(file);
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    return url;
   }
 
   hide(event: Event): void {

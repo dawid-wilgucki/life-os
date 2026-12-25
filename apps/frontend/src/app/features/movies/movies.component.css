@@ -102,14 +102,24 @@
   /* Mirror image in the glass (browsers without it just skip the reflection). */
   -webkit-box-reflect: below 0 linear-gradient(transparent calc(100% - 20px), rgba(0, 0, 0, 0.8));
 }
-.poster:hover,
-.poster:focus-visible {
-  z-index: 1;
-  transform: rotateX(-5deg) scale(1.07);
-  box-shadow:
-    0 0 0 1px rgba(186, 230, 253, 0.55),
-    0 18px 40px -10px rgba(0, 0, 0, 0.9),
-    0 0 44px -4px rgba(139, 92, 246, 0.6);
+/* Only with a mouse: on a touch screen the last touched poster would stay up. */
+@media (hover: hover) {
+  .poster:hover {
+    z-index: 1;
+    transform: rotateX(-5deg) scale(1.07);
+    box-shadow:
+      0 0 0 1px rgba(186, 230, 253, 0.55),
+      0 18px 40px -10px rgba(0, 0, 0, 0.9),
+      0 0 44px -4px rgba(139, 92, 246, 0.6);
+  }
+  .poster:hover .gloss::after {
+    transform: translateX(100%);
+    transition: transform 0.8s ease-out;
+  }
+  .poster:hover .play {
+    opacity: 1;
+    transform: none;
+  }
 }
 .poster:focus-visible { outline: 2px solid #bae6fd; }
 .art {
@@ -118,7 +128,6 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: filter 0.35s;
 }
 /* Case edge on the left, light from above, and a glint that sweeps on hover. */
 .gloss {
@@ -134,10 +143,6 @@
   inset: 0;
   background: linear-gradient(110deg, transparent 35%, rgba(255, 255, 255, 0.35) 50%, transparent 65%);
   transform: translateX(-100%);
-}
-.poster:hover .gloss::after {
-  transform: translateX(100%);
-  transition: transform 0.8s ease-out;
 }
 .play {
   position: relative;
@@ -155,16 +160,13 @@
   transform: scale(0.7);
   transition: opacity 0.25s, transform 0.25s;
 }
-.poster:hover .play,
 .poster:focus-visible .play {
   opacity: 1;
   transform: none;
 }
 
-/* Watched: dimmed poster and a green tick. */
-.seen .art { filter: grayscale(0.75) brightness(0.65); }
-.seen .poster:hover .art,
-.seen .poster:focus-visible .art { filter: grayscale(0.2) brightness(0.85); }
+/* Watched: a green tick and a poster that stays dimmed, also when pointed at. */
+.seen .art { filter: grayscale(0.85) brightness(0.55); }
 .tick {
   position: absolute;
   top: 0.5rem;

@@ -4,6 +4,13 @@ import type { FoliateBook } from '../../../vendor/foliate-js/foliate';
 /** Thrown for books locked with DRM: they can be stored, but not read here. */
 export class LockedBookError extends Error {}
 
+/** An address of the file for a new tab or a download; it expires soon. */
+export function temporaryUrl(file: Blob): string {
+  const url = URL.createObjectURL(file);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return url;
+}
+
 /** The content decides, not the extension; null = not a supported book. */
 export async function detectFormat(file: File): Promise<BookFormat | null> {
   const head = new TextDecoder('latin1').decode(await file.slice(0, 1024).arrayBuffer());
@@ -72,11 +79,12 @@ async function findCover(file: Blob, format: BookFormat): Promise<string | null>
   }
 }
 
-async function pdfCover(file: Blob): Promise<string> {
+/** Start opening a PDF; the caller ends with task.destroy(). */
+export async function openPdf(file: Blob) {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';
 
-  // Reads only the parts the first page needs, so big scans stay quick.
+  // Reads only the parts the shown pages need, so big scans stay quick.
   const range = new pdfjs.PDFDataRangeTransport(file.size, null);
   range.requestDataRange = (begin: number, end: number) => {
     void file.slice(begin, end).arrayBuffer().then((data) => range.onDataRange(begin, new Uint8Array(data)));
@@ -88,6 +96,11 @@ async function pdfCover(file: Blob): Promise<string> {
     disableStream: true,
     isEvalSupported: false,
   });
+  return { pdfjs, task };
+}
+
+async function pdfCover(file: Blob): Promise<string> {
+  const { task } = await openPdf(file);
   try {
     const page = await (await task.promise).getPage(1);
     const { width } = page.getViewport({ scale: 1 });

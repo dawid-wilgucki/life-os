@@ -31,3 +31,4 @@ psql "$SUPABASE_DB_URL" -f 0001_google_accounts.sql
 - `0018_movies.sql` creates the watchlist (titles and links only). Idempotent.
 - `0019_books.sql` creates the bookshelf (details and small covers; the files are
   on Google Drive) and adds `google_accounts.books_refresh_token`. Idempotent.
+- `0020_book_progress.sql` adds the reading progress to the books. Idempotent.

@@ -1,7 +1,7 @@
 import { HttpClient, HttpErrorResponse, HttpEvent, HttpEventType, HttpResponse } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { Observable, filter, map, tap } from 'rxjs';
-import type { Book, BookShelf, SaveBookInput, StartUploadInput, UpdateBookInput } from '@life-os/shared-types';
+import type { Book, BookPosition, BookShelf, SaveBookInput, StartUploadInput, UpdateBookInput } from '@life-os/shared-types';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { ToastService } from '../../core/toast.service';
@@ -99,6 +99,21 @@ export class BooksService {
     return this.api
       .patch<Book>(`/api/books/${id}`, input)
       .pipe(tap((b) => this.books.update((all) => all.map((x) => (x.id === id ? b : x)))));
+  }
+
+  /**
+   * Save the reading progress. The shelf shows it at once. Plain fetch with
+   * keepalive, so the last page is saved also when the app is being closed.
+   */
+  async saveProgress(id: string, input: { progress: number; position?: BookPosition }): Promise<void> {
+    this.books.update((all) => all.map((x) => (x.id === id ? { ...x, ...input } : x)));
+    const res = await fetch(`${environment.apiBase}/api/books/${id}`, {
+      method: 'PATCH',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.auth.token()}` },
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) throw new Error(`Saving the progress failed: ${res.status}`);
   }
 
   remove(id: string, onDone: () => void): void {

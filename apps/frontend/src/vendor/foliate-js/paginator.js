@@ -284,7 +284,8 @@ class View {
         })
     }
     render(layout) {
-        if (!layout) return
+        // Life.OS: a resize can come before the section has loaded
+        if (!layout || !this.document?.body) return
         this.#column = layout.flow !== 'scrolled'
         this.#layout = layout
         if (this.#column) this.columnize(layout)
@@ -361,6 +362,8 @@ class View {
         }
     }
     expand() {
+        // Life.OS: or after the book has been closed
+        if (!this.document?.body) return
         const { documentElement } = this.document
         if (this.#column) {
             const side = this.#vertical ? 'height' : 'width'
