@@ -9,12 +9,15 @@ import { PageBackgroundComponent } from '../../shared/page-background.component'
 import { type MovieDraft, parseEmbed, readDraft, toHttps } from './movie-link';
 import { MoviesService } from './movies.service';
 
+type Tab = MovieStatus | 'all';
+
 const EMPTY: MovieDraft = { title: '', pageUrl: '', embedUrl: '', posterUrl: '' };
 
 @Component({
   selector: 'app-movies',
   standalone: true,
   imports: [FormsModule, PageBackgroundComponent],
+  styleUrl: './movies.component.css',
   template: `
     <app-page-background theme="movies" />
     <div class="relative mx-auto max-w-5xl p-6">
@@ -27,7 +30,7 @@ const EMPTY: MovieDraft = { title: '', pageUrl: '', embedUrl: '', posterUrl: '' 
 
         @if (playerSrc(); as src) {
           <iframe
-            class="aspect-video w-full rounded-lg bg-black"
+            class="screen aspect-video w-full rounded-lg bg-black"
             [src]="src"
             [title]="m.title"
             allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
@@ -75,7 +78,7 @@ const EMPTY: MovieDraft = { title: '', pageUrl: '', embedUrl: '', posterUrl: '' 
         <div class="mb-4 flex items-center justify-between">
           <div>
             <h1 class="text-2xl font-semibold">Filmy</h1>
-            <p class="text-sm text-slate-400">Twoja lista do obejrzenia.</p>
+            <p class="text-sm text-slate-400">Twoja półka z filmami.</p>
           </div>
           <button class="lo-btn px-4" (click)="toggleForm()">{{ showForm() ? '✕ Anuluj' : '+ Dodaj' }}</button>
         </div>
@@ -107,8 +110,10 @@ const EMPTY: MovieDraft = { title: '', pageUrl: '', embedUrl: '', posterUrl: '' 
         <div class="mb-4 flex flex-wrap gap-2">
           @for (t of tabs; track t.status) {
             <button
-              class="rounded-full px-3 py-1 text-sm transition"
-              [class]="tab() === t.status ? 'bg-surface-800 text-white' : 'text-slate-400 hover:text-white'"
+              class="rounded-full border px-3 py-1 text-sm transition"
+              [class]="tab() === t.status
+                ? 'border-violet-300/40 bg-violet-500/25 text-white shadow-lg shadow-violet-500/20'
+                : 'border-white/5 bg-white/5 text-slate-400 hover:border-white/20 hover:text-white'"
               [attr.aria-pressed]="tab() === t.status"
               (click)="tab.set(t.status)"
             >{{ t.label }} ({{ count(t.status) }})</button>
@@ -121,33 +126,54 @@ const EMPTY: MovieDraft = { title: '', pageUrl: '', embedUrl: '', posterUrl: '' 
             <button class="lo-btn-ghost ml-2" (click)="svc.load()">Spróbuj ponownie</button>
           </div>
         } @else {
-          <div class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+          <ul class="shelves">
             @for (m of visible(); track m.id) {
-              <div class="lo-card relative flex flex-col overflow-hidden">
-                <button class="group block text-left" (click)="open(m)" [attr.aria-label]="'Oglądaj: ' + m.title">
-                  <span class="relative flex aspect-[2/3] items-center justify-center bg-surface-800 text-5xl">
-                    🎬
-                    @if (m.posterUrl) {
-                      <img
-                        class="absolute inset-0 h-full w-full object-cover" [src]="m.posterUrl" alt=""
-                        loading="lazy" referrerpolicy="no-referrer" (error)="hide($event)"
-                      />
+              <li class="spot flex flex-col" [class.seen]="m.status === 'watched'" [style.--i]="$index">
+                <div class="stand">
+                  <span class="light"></span>
+                  <button
+                    class="poster" (click)="open(m)"
+                    [attr.aria-label]="'Oglądaj: ' + m.title + (m.status === 'watched' ? ' (obejrzany)' : '')"
+                  >
+                    <span class="art">
+                      🎬
+                      @if (m.posterUrl) {
+                        <img
+                          class="absolute inset-0 h-full w-full object-cover" [src]="m.posterUrl" alt=""
+                          loading="lazy" referrerpolicy="no-referrer" (error)="hide($event)"
+                        />
+                      }
+                    </span>
+                    <span class="gloss"></span>
+                    <span class="play"><svg viewBox="0 0 24 24" class="h-6 w-6" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg></span>
+                    @if (m.status === 'watched') {
+                      <span class="tick" title="Obejrzany">
+                        <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+                      </span>
                     }
-                    <span class="absolute inset-0 flex items-center justify-center bg-black/50 text-4xl text-white opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">▶</span>
-                  </span>
-                  <span class="line-clamp-2 block px-3 pt-2 text-sm font-medium" [title]="m.title">{{ m.title }}</span>
-                </button>
-                <div class="mt-auto flex items-center justify-between px-3 pb-2 pt-1 text-xs text-slate-500">
-                  <span>{{ progress(m) }}</span>
-                  <button class="px-1 transition hover:text-red-400" [attr.aria-label]="'Usuń: ' + m.title" (click)="remove(m)">✕</button>
+                  </button>
                 </div>
-              </div>
+                <div class="mt-9 flex items-start gap-1">
+                  <span
+                    class="line-clamp-2 min-w-0 flex-1 text-sm font-medium" [title]="m.title"
+                    [class.text-slate-400]="m.status === 'watched'"
+                  >{{ m.title }}</span>
+                  <button
+                    class="shrink-0 px-1 text-xs leading-5 text-slate-500 transition hover:text-red-400"
+                    [attr.aria-label]="'Usuń: ' + m.title" (click)="remove(m)"
+                  >✕</button>
+                </div>
+                <span class="text-xs text-violet-300">{{ progress(m) }}</span>
+              </li>
             } @empty {
-              @if (!svc.loading()) {
-                <p class="col-span-full text-slate-500">Nic tu jeszcze nie ma.</p>
-              }
+              <li class="spot bare">
+                <div class="stand flex h-48 items-center justify-center text-slate-400">
+                  <span class="light"></span>
+                  {{ svc.loading() ? 'Wczytuję…' : 'Nic tu jeszcze nie ma.' }}
+                </div>
+              </li>
             }
-          </div>
+          </ul>
         }
       }
     </div>
@@ -160,13 +186,14 @@ export class MoviesComponent implements OnInit {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
 
-  readonly tabs: { status: MovieStatus; label: string }[] = [
+  readonly tabs: { status: Tab; label: string }[] = [
+    { status: 'all', label: 'Wszystkie' },
     { status: 'to_watch', label: 'Do obejrzenia' },
     { status: 'watching', label: 'W trakcie' },
     { status: 'watched', label: 'Obejrzane' },
   ];
-  tab = signal<MovieStatus>('to_watch');
-  visible = computed(() => this.svc.movies().filter((m) => m.status === this.tab()));
+  tab = signal<Tab>('all');
+  visible = computed(() => this.inTab(this.tab()));
 
   playingId = signal<string | null>(null);
   playing = computed(() => this.svc.movies().find((m) => m.id === this.playingId()));
@@ -231,7 +258,7 @@ export class MoviesComponent implements OnInit {
       next: (m) => {
         this.saving.set(false);
         this.showForm.set(false);
-        this.tab.set(m.status);
+        this.follow(m.status);
         this.toast.success('Zapisano film.');
       },
       error: () => {
@@ -241,8 +268,12 @@ export class MoviesComponent implements OnInit {
     });
   }
 
-  count(status: MovieStatus): number {
-    return this.svc.movies().filter((m) => m.status === status).length;
+  private inTab(tab: Tab): Movie[] {
+    return this.svc.movies().filter((m) => tab === 'all' || m.status === tab);
+  }
+
+  count(tab: Tab): number {
+    return this.inTab(tab).length;
   }
 
   open(m: Movie): void {
@@ -255,10 +286,14 @@ export class MoviesComponent implements OnInit {
     this.playingId.set(null);
   }
 
-  /** Switches the tab too, so the film is still in view when the list comes back. */
   setStatus(m: Movie, status: MovieStatus): void {
     this.svc.update(m.id, { status });
-    this.tab.set(status);
+    this.follow(status);
+  }
+
+  /** Switches the tab too, so the film is still in view when the list comes back. */
+  private follow(status: MovieStatus): void {
+    if (this.tab() !== 'all') this.tab.set(status);
   }
 
   setNumber(m: Movie, key: 'season' | 'episode', event: Event): void {
@@ -268,7 +303,11 @@ export class MoviesComponent implements OnInit {
   }
 
   progress(m: Movie): string {
-    return [m.season != null && `S${m.season}`, m.episode != null && `O${m.episode}`].filter(Boolean).join(' ');
+    return [
+      m.status === 'watching' && 'W trakcie',
+      m.season != null && `S${m.season}`,
+      m.episode != null && `O${m.episode}`,
+    ].filter(Boolean).join(' ');
   }
 
   hide(event: Event): void {

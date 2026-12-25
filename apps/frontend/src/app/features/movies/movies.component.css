@@ -1,0 +1,196 @@
+/* Glass shelves. Every film draws its poster; only the first film of a row
+   draws the shelf (and its back light), stretched over the whole row, so a
+   half-empty row still gets a full-width shelf.
+   Motion is deliberately kept even with prefers-reduced-motion: the owner
+   asked for it here and has system animations switched off. */
+.shelves {
+  --cols: 2;
+  --gap: 1rem;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  gap: 2.25rem var(--gap);
+  padding-top: 0.75rem;
+  isolation: isolate;
+}
+.spot {
+  --shelf: none;
+  --over: 0.75rem;
+  --row: calc(100% * var(--cols) + var(--gap) * (var(--cols) - 1) + var(--over) * 2);
+}
+@media (max-width: 639.98px) {
+  .spot:nth-child(2n + 1) { --shelf: block; }
+}
+@media (min-width: 640px) and (max-width: 1023.98px) {
+  .shelves { --cols: 3; --gap: 1.5rem; }
+  .spot:nth-child(3n + 1) { --shelf: block; }
+}
+@media (min-width: 1024px) and (max-width: 1279.98px) {
+  .shelves { --cols: 4; --gap: 1.75rem; }
+  .spot:nth-child(4n + 1) { --shelf: block; }
+}
+@media (min-width: 1280px) {
+  .shelves { --cols: 5; --gap: 1.75rem; }
+  .spot:nth-child(5n + 1) { --shelf: block; }
+}
+.spot.bare {
+  --cols: 1;
+  --shelf: block;
+  grid-column: 1 / -1;
+}
+
+.stand {
+  position: relative;
+  perspective: 900px;
+}
+.stand::before,
+.stand::after,
+.light {
+  display: var(--shelf);
+  position: absolute;
+  z-index: -1;
+  left: calc(var(--over) * -1);
+  width: var(--row);
+  pointer-events: none;
+}
+/* Back light on the wall behind the posters. */
+.light {
+  inset-block: -1.5rem 12px;
+  background:
+    radial-gradient(50% 75% at 50% 100%, rgba(125, 211, 252, 0.2), transparent 75%),
+    radial-gradient(36% 60% at 72% 100%, rgba(139, 92, 246, 0.24), transparent 75%);
+}
+/* Top of the glass, seen slightly from above. */
+.stand::before {
+  content: '';
+  top: calc(100% - 12px);
+  height: 26px;
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 100%, 0 100%);
+  background:
+    linear-gradient(105deg, transparent 18%, rgba(255, 255, 255, 0.2) 26%, transparent 34%, transparent 62%, rgba(255, 255, 255, 0.14) 70%, transparent 76%),
+    linear-gradient(rgba(186, 230, 253, 0.08), rgba(186, 230, 253, 0.3));
+}
+/* Polished front edge, the shadow and the light falling under the shelf. */
+.stand::after {
+  content: '';
+  top: calc(100% + 14px);
+  height: 7px;
+  border-radius: 0 0 4px 4px;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.75), transparent 28%, rgba(8, 47, 73, 0.45)),
+    linear-gradient(90deg, #38bdf8aa, #e0f2fee6 18%, #7dd3fc99 45%, #c4b5fdcc 78%, #8b5cf6aa);
+  box-shadow:
+    0 12px 22px -4px rgba(0, 0, 0, 0.75),
+    0 8px 36px rgba(125, 211, 252, 0.22);
+}
+
+.poster {
+  position: relative;
+  display: flex;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 6px 6px 3px 3px;
+  font-size: 3rem;
+  background: linear-gradient(160deg, #312e81, #1e293b 55%, #0f172a);
+  box-shadow: 0 0 18px rgba(0, 0, 0, 0.55);
+  transform-origin: 50% 100%;
+  transition: transform 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2), box-shadow 0.35s;
+  animation: stand-up 0.55s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+  animation-delay: calc(min(var(--i, 0), 14) * 45ms);
+  /* Mirror image in the glass (browsers without it just skip the reflection). */
+  -webkit-box-reflect: below 0 linear-gradient(transparent calc(100% - 20px), rgba(0, 0, 0, 0.8));
+}
+.poster:hover,
+.poster:focus-visible {
+  z-index: 1;
+  transform: rotateX(-5deg) scale(1.07);
+  box-shadow:
+    0 0 0 1px rgba(186, 230, 253, 0.55),
+    0 18px 40px -10px rgba(0, 0, 0, 0.9),
+    0 0 44px -4px rgba(139, 92, 246, 0.6);
+}
+.poster:focus-visible { outline: 2px solid #bae6fd; }
+.art {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: filter 0.35s;
+}
+/* Case edge on the left, light from above, and a glint that sweeps on hover. */
+.gloss {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.28), rgba(0, 0, 0, 0.28) 2.5%, transparent 6%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.gloss::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 35%, rgba(255, 255, 255, 0.35) 50%, transparent 65%);
+  transform: translateX(-100%);
+}
+.poster:hover .gloss::after {
+  transform: translateX(100%);
+  transition: transform 0.8s ease-out;
+}
+.play {
+  position: relative;
+  display: flex;
+  height: 3.25rem;
+  width: 3.25rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(6px);
+  color: #fff;
+  opacity: 0;
+  transform: scale(0.7);
+  transition: opacity 0.25s, transform 0.25s;
+}
+.poster:hover .play,
+.poster:focus-visible .play {
+  opacity: 1;
+  transform: none;
+}
+
+/* Watched: dimmed poster and a green tick. */
+.seen .art { filter: grayscale(0.75) brightness(0.65); }
+.seen .poster:hover .art,
+.seen .poster:focus-visible .art { filter: grayscale(0.2) brightness(0.85); }
+.tick {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  display: flex;
+  height: 2rem;
+  width: 2rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.6rem;
+  color: #fff;
+  background: linear-gradient(150deg, #4ade80, #16a34a);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 4px 14px rgba(34, 197, 94, 0.55);
+  animation: pop 0.45s 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.6) backwards;
+}
+
+/* Player: the screen lights up the room a little. */
+.screen {
+  box-shadow:
+    0 30px 60px -20px rgba(0, 0, 0, 0.9),
+    0 0 90px -10px rgba(139, 92, 246, 0.4);
+}
+
+@keyframes stand-up {
+  from { opacity: 0; transform: translateY(-18px) rotateX(14deg) scale(0.96); }
+}
+@keyframes pop {
+  from { opacity: 0; transform: scale(0.2) rotate(-25deg); }
+}
