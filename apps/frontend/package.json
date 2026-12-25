@@ -22,6 +22,7 @@
     "@angular/service-worker": "^18.2.14",
     "@life-os/shared-types": "*",
     "lightweight-charts": "^5.4.0",
+    "pdfjs-dist": "4.10.38",
     "rxjs": "7.8.2",
     "tslib": "^2.3.0",
     "zone.js": "~0.14.10"

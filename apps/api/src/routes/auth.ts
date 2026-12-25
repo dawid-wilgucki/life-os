@@ -8,6 +8,7 @@ import {
 } from '../lib/google';
 import { createSupabase } from '../lib/supabase';
 import { signSession, verifySession } from '../lib/jwt';
+import { booksReturnUrl } from '../lib/books-drive';
 
 export const authRouter = new Hono<AppContext>();
 
@@ -28,6 +29,9 @@ authRouter.get('/google/callback', async (c) => {
     const code = c.req.query('code');
     const state = c.req.query('state');
     const oauthError = c.req.query('error');
+    // The bookshelf shares this callback but keeps its own, narrower grant.
+    const booksUrl = booksReturnUrl(c.env, state, code);
+    if (booksUrl) return c.redirect(booksUrl);
     if (oauthError) return c.text(`Google OAuth error: ${oauthError}`, 400);
     if (!code || !state) return c.text('missing code or state', 400);
 

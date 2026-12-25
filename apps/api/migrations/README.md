@@ -5,7 +5,7 @@ policies**, so only the Worker's service-role key can read/write them.
 
 ## Apply
 
-**Option A — Supabase SQL editor:** paste each file in order (0001 → 0018) and run.
+**Option A — Supabase SQL editor:** paste each file in order (0001 → 0019) and run.
 
 **Option B — Supabase CLI:**
 
@@ -13,7 +13,7 @@ policies**, so only the Worker's service-role key can read/write them.
 supabase db push           # if using the CLI migration workflow
 # or apply directly:
 psql "$SUPABASE_DB_URL" -f 0001_google_accounts.sql
-# ...through 0018
+# ...through 0019
 ```
 
 ## Notes
@@ -29,3 +29,5 @@ psql "$SUPABASE_DB_URL" -f 0001_google_accounts.sql
 - `0017_investment_chart_preferences.sql` stores the chart selection, tickers,
   range and display settings for the single Life.OS owner.
 - `0018_movies.sql` creates the watchlist (titles and links only). Idempotent.
+- `0019_books.sql` creates the bookshelf (details and small covers; the files are
+  on Google Drive) and adds `google_accounts.books_refresh_token`. Idempotent.

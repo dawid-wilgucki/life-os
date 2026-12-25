@@ -97,10 +97,12 @@ Non-secret vars (`FRONTEND_ORIGIN`) live in `apps/api/wrangler.toml`.
    Scopes used: `tasks`, `calendar`, `drive` (full — the wardrobe JSON is
    edited in place, so `drive.file`/`drive.readonly` aren't enough),
    `gmail.readonly`, `openid email profile`.
+   The bookshelf asks separately for `drive.file` (only files the app created)
+   and keeps that grant apart from the main login. It uses the same redirect URI.
 
 ## 4. Database migrations
 
-Apply the SQL in `apps/api/migrations/` in order (0001 → 0018) via the Supabase
+Apply the SQL in `apps/api/migrations/` in order (0001 → 0019) via the Supabase
 SQL editor or CLI. See [`apps/api/migrations/README.md`](apps/api/migrations/README.md).
 RLS is enabled on every table with no policies, so only the Worker's
 service-role key can read/write.
@@ -243,6 +245,9 @@ GET    /api/wardrobe · GET /api/wardrobe/photo/:name
 GET/POST /api/trips · POST /api/trips/import-email
 GET/POST /api/maintenance · PATCH /api/maintenance/:id
 GET/POST /api/movies · PATCH/DELETE /api/movies/:id
+GET/POST /api/books · PATCH/DELETE /api/books/:id
+GET    /api/books/:id/cover · /api/books/:id/file
+POST   /api/books/upload · /api/books/drive/connect · /api/books/drive/finish
 GET/POST /api/habits · POST/DELETE /api/habits/:id/check
 GET    /api/shelly/overview · POST /api/shelly/refresh
 GET    /api/shelly/devices/:id/series?range=24h|30d|12m
