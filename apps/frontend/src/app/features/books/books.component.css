@@ -1,0 +1,134 @@
+/* Wooden shelves, built like the glass ones on the movies page: only the first
+   book of a row draws the shelf, stretched over the whole row. */
+.shelves {
+  --cols: 2;
+  --gap: 1rem;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  gap: 2.25rem var(--gap);
+  padding-top: 0.75rem;
+  isolation: isolate;
+}
+.spot {
+  --shelf: none;
+  --over: 0.75rem;
+  --row: calc(100% * var(--cols) + var(--gap) * (var(--cols) - 1) + var(--over) * 2);
+}
+@media (max-width: 639.98px) {
+  .spot:nth-child(2n + 1) { --shelf: block; }
+}
+@media (min-width: 640px) and (max-width: 1023.98px) {
+  .shelves { --cols: 3; --gap: 1.5rem; }
+  .spot:nth-child(3n + 1) { --shelf: block; }
+}
+@media (min-width: 1024px) and (max-width: 1279.98px) {
+  .shelves { --cols: 4; --gap: 1.75rem; }
+  .spot:nth-child(4n + 1) { --shelf: block; }
+}
+@media (min-width: 1280px) {
+  .shelves { --cols: 5; --gap: 1.75rem; }
+  .spot:nth-child(5n + 1) { --shelf: block; }
+}
+.spot.bare {
+  --cols: 1;
+  --shelf: block;
+  grid-column: 1 / -1;
+}
+
+.stand {
+  position: relative;
+  perspective: 900px;
+}
+.stand::before,
+.stand::after,
+.light {
+  display: var(--shelf);
+  position: absolute;
+  z-index: -1;
+  left: calc(var(--over) * -1);
+  width: var(--row);
+  pointer-events: none;
+}
+/* Warm lamp light on the wall behind the books. */
+.light {
+  inset-block: -1.5rem 12px;
+  background: radial-gradient(50% 80% at 50% 100%, rgba(251, 191, 36, 0.17), transparent 75%);
+}
+/* Top of the board, seen slightly from above. */
+.stand::before {
+  content: '';
+  top: calc(100% - 12px);
+  height: 24px;
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 100%, 0 100%);
+  background:
+    linear-gradient(rgba(0, 0, 0, 0.55), transparent 80%),
+    repeating-linear-gradient(91deg, #8a5a33 0 23px, #7c4f2b 26px 58px, #93623a 61px 90px);
+}
+/* Front edge with the grain, and the shadow under the shelf. */
+.stand::after {
+  content: '';
+  top: calc(100% + 12px);
+  height: 16px;
+  border-radius: 0 0 3px 3px;
+  background:
+    linear-gradient(rgba(255, 226, 184, 0.5), transparent 14%, transparent 65%, rgba(0, 0, 0, 0.5)),
+    repeating-linear-gradient(179deg, transparent 0 3px, rgba(50, 25, 8, 0.35) 4px, transparent 5px 7px),
+    linear-gradient(90deg, #6f4323, #9a663b 22%, #7d4e2a 48%, #a06d41 74%, #6b4021);
+  box-shadow: 0 14px 22px -4px rgba(0, 0, 0, 0.8);
+}
+
+.book,
+.preview {
+  position: relative;
+  display: flex;
+  aspect-ratio: 2 / 3;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 2px 6px 6px 2px;
+  background: linear-gradient(150deg, #7f1d1d, #451a03);
+}
+.preview {
+  width: 8rem;
+  background: rgba(255, 255, 255, 0.06);
+}
+.book {
+  width: 100%;
+  color: #fde68a;
+  box-shadow: 0 0 16px rgba(0, 0, 0, 0.6);
+  transform-origin: 0 100%;
+  transition: transform 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2), box-shadow 0.35s;
+  animation: stand-up 0.55s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+  animation-delay: calc(min(var(--i, 0), 14) * 45ms);
+}
+/* Hover: the cover starts to open. */
+.book:hover,
+.book:focus-visible {
+  z-index: 1;
+  transform: rotateY(-14deg) scale(1.05);
+  box-shadow: 14px 6px 28px -4px rgba(0, 0, 0, 0.85), 0 0 34px -4px rgba(251, 191, 36, 0.45);
+}
+.book:focus-visible { outline: 2px solid #fde68a; }
+/* Spine crease on the left and light from above. */
+.binding {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.35), rgba(255, 255, 255, 0.25) 3%, rgba(0, 0, 0, 0.3) 5.5%, transparent 10%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.act { padding: 0.25rem; transition: color 0.15s; }
+.act:disabled { opacity: 0.4; }
+.act svg {
+  height: 1.1rem;
+  width: 1.1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@keyframes stand-up {
+  from { opacity: 0; transform: translateY(-18px) rotateX(14deg) scale(0.96); }
+}

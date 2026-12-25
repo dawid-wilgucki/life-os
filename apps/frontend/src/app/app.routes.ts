@@ -77,6 +77,10 @@ export const routes: Routes = [
           import('./features/movies/movies.component').then((m) => m.MoviesComponent),
       },
       {
+        path: 'books',
+        loadComponent: () => import('./features/books/books.component').then((m) => m.BooksComponent),
+      },
+      {
         path: 'job-search',
         loadComponent: () =>
           import('./features/job-search/job-search.component').then((m) => m.JobSearchComponent),

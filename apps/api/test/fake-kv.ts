@@ -9,6 +9,9 @@ export function fakeKv() {
       put: async (key: string, value: string, options?: { metadata?: unknown }) => {
         store.set(key, { value, metadata: options?.metadata ?? null });
       },
+      delete: async (key: string) => {
+        store.delete(key);
+      },
     } as unknown as KVNamespace,
   };
 }

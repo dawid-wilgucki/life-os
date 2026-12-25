@@ -453,6 +453,48 @@ export interface UpdateMovieInput {
 }
 
 // ============================================================================
+// Books (shelf; the files live on Google Drive)
+// ============================================================================
+
+export type BookFormat = 'pdf' | 'epub' | 'mobi';
+
+export interface Book {
+  id: string;
+  title: string;
+  format: BookFormat;
+  sizeBytes: number;
+  /** The cover itself comes from GET /api/books/:id/cover. */
+  hasCover: boolean;
+  createdAt: IsoDateTime;
+  updatedAt: IsoDateTime;
+}
+
+export interface BookShelf {
+  driveConnected: boolean;
+  books: Book[];
+}
+
+export interface StartUploadInput {
+  title: string;
+  format: BookFormat;
+  sizeBytes: number;
+}
+
+/** Covers are small base64 JPEGs, without the data: prefix. */
+export interface SaveBookInput {
+  title: string;
+  format: BookFormat;
+  /** Google Drive id of the uploaded file. */
+  fileId: string;
+  cover?: string;
+}
+
+export interface UpdateBookInput {
+  title?: string;
+  cover?: string;
+}
+
+// ============================================================================
 // Lists (Google Keep-style pinned lists)
 // ============================================================================
 
