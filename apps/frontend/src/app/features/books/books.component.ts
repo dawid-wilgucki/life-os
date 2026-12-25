@@ -244,7 +244,7 @@ export class BooksComponent implements OnInit {
     const image = (event.target as HTMLInputElement).files?.[0];
     if (!image) return;
     const pick = ++this.pick;
-    this.readingCover.set(false);
+    this.readingCover.set(true);
     try {
       const cover = await shrinkImage(image);
       if (pick !== this.pick) return;
@@ -252,6 +252,8 @@ export class BooksComponent implements OnInit {
       this.coverNote.set('');
     } catch {
       if (pick === this.pick) this.coverNote.set('Nie udało się wczytać tego obrazka. Wybierz plik JPG albo PNG.');
+    } finally {
+      if (pick === this.pick) this.readingCover.set(false);
     }
   }
 
@@ -364,7 +366,6 @@ export class BooksComponent implements OnInit {
   remove(b: Book): void {
     if (!confirm(`Usunąć „${b.title}”? Plik trafi do kosza na Dysku Google.`)) return;
     if (this.editing()?.id === b.id) this.closeForm();
-    localStorage.removeItem(positionKey(b.id));
-    this.svc.remove(b.id);
+    this.svc.remove(b.id, () => localStorage.removeItem(positionKey(b.id)));
   }
 }

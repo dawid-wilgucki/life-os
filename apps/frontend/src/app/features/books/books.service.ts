@@ -49,8 +49,8 @@ export class BooksService {
   finishConnect(state: string, code: string): void {
     this.api.post<void>('/api/books/drive/finish', { state, code }).subscribe({
       next: () => {
-        this.driveConnected.set(true);
         this.toast.success('Dysk Google połączony.');
+        this.load();
       },
       error: (err: HttpErrorResponse) =>
         this.toast.error(
@@ -101,9 +101,12 @@ export class BooksService {
       .pipe(tap((b) => this.books.update((all) => all.map((x) => (x.id === id ? b : x)))));
   }
 
-  remove(id: string): void {
+  remove(id: string, onDone: () => void): void {
     this.api.delete(`/api/books/${id}`).subscribe({
-      next: () => this.books.update((all) => all.filter((x) => x.id !== id)),
+      next: () => {
+        this.books.update((all) => all.filter((x) => x.id !== id));
+        onDone();
+      },
       error: (err) => this.fileError(err, 'Nie udało się usunąć książki.'),
     });
   }

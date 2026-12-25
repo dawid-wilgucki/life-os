@@ -112,7 +112,12 @@ async function getToken(env: Env, accountId: string, forceRefresh: boolean): Pro
       throw new DriveError('drive_error', 502);
     }
     // Expired or withdrawn for good: forget it, so the app offers to reconnect.
-    await createSupabase(env).from('google_accounts').update({ books_refresh_token: null }).eq('id', accountId);
+    // Only this one: a new grant may have been saved in the meantime.
+    await createSupabase(env)
+      .from('google_accounts')
+      .update({ books_refresh_token: null })
+      .eq('id', accountId)
+      .eq('books_refresh_token', data.books_refresh_token);
     throw new DriveError('drive_not_connected', 409);
   }
 }

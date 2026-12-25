@@ -98,12 +98,14 @@ booksRouter.onError((err, c) => {
 // requireAuth so it can do its own check.
 booksRouter.get('/:id/cover', async (c) => {
   const token = c.req.header('Authorization')?.replace('Bearer ', '') ?? c.req.query('token') ?? '';
-  if (!token || !(await verifySession(token, c.env.JWT_SECRET))) return c.json({ error: 'unauthorized' }, 401);
+  const session = token ? await verifySession(token, c.env.JWT_SECRET) : null;
+  if (!session) return c.json({ error: 'unauthorized' }, 401);
 
   const { data, error } = await createSupabase(c.env)
     .from('books')
     .select('cover')
     .eq('id', c.req.param('id'))
+    .eq('account_id', session.sub)
     .maybeSingle();
   if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
   if (!data?.cover) return c.json({ error: 'not_found' }, 404);
@@ -120,9 +122,10 @@ booksRouter.use('*', requireAuth);
 // GET /api/books — newest first, plus whether Drive is connected.
 booksRouter.get('/', async (c) => {
   const db = createSupabase(c.env);
+  const accountId = c.get('session').sub;
   const [books, account] = await Promise.all([
-    db.from('books').select(COLUMNS).order('created_at', { ascending: false }),
-    db.from('google_accounts').select('books_refresh_token').eq('id', c.get('session').sub).maybeSingle(),
+    db.from('books').select(COLUMNS).eq('account_id', accountId).order('created_at', { ascending: false }),
+    db.from('google_accounts').select('books_refresh_token').eq('id', accountId).maybeSingle(),
   ]);
   const error = books.error ?? account.error;
   if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
@@ -170,6 +173,7 @@ booksRouter.post('/', async (c) => {
     .from('books')
     .upsert(
       {
+        account_id: c.get('session').sub,
         title: input.title,
         format: input.format,
         size_bytes: size,
@@ -193,6 +197,7 @@ booksRouter.patch('/:id', async (c) => {
     .from('books')
     .update(input)
     .eq('id', c.req.param('id'))
+    .eq('account_id', c.get('session').sub)
     .select(`${COLUMNS}, drive_file_id`)
     .maybeSingle();
   if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
@@ -212,6 +217,7 @@ booksRouter.get('/:id/file', async (c) => {
     .from('books')
     .select('drive_file_id, format, size_bytes')
     .eq('id', c.req.param('id'))
+    .eq('account_id', c.get('session').sub)
     .maybeSingle();
   if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
   if (!data) return c.json({ error: 'not_found' }, 404);
@@ -229,12 +235,17 @@ booksRouter.get('/:id/file', async (c) => {
 // DELETE /api/books/:id — the file goes to the Drive trash first, so a failure
 // never leaves a file without its book.
 booksRouter.delete('/:id', async (c) => {
+  const accountId = c.get('session').sub;
   const books = () => createSupabase(c.env).from('books');
-  const { data, error } = await books().select('drive_file_id').eq('id', c.req.param('id')).maybeSingle();
+  const { data, error } = await books()
+    .select('drive_file_id')
+    .eq('id', c.req.param('id'))
+    .eq('account_id', accountId)
+    .maybeSingle();
   if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
   if (!data) return c.body(null, 204);
-  await trashFile(c.env, c.get('session').sub, data.drive_file_id);
-  const removed = await books().delete().eq('id', c.req.param('id'));
+  await trashFile(c.env, accountId, data.drive_file_id);
+  const removed = await books().delete().eq('id', c.req.param('id')).eq('account_id', accountId);
   if (removed.error) return c.json({ error: 'db_error', detail: removed.error.message }, 500);
   return c.body(null, 204);
 });

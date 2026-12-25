@@ -14,6 +14,11 @@ create table if not exists public.books (
   updated_at    timestamptz not null default now()
 );
 
+-- Every book belongs to the account whose Drive holds the file. Added apart
+-- from the table, so running this file again upgrades an earlier version of it.
+alter table public.books add column if not exists account_id uuid not null
+  references public.google_accounts (id);
+
 -- RLS on, no policies: only the service-role key (the Worker) can touch it.
 alter table public.books enable row level security;
 

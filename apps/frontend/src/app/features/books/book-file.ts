@@ -104,6 +104,7 @@ async function pdfCover(file: Blob): Promise<string> {
 
 const MAX_WIDTH = 360;
 const MAX_HEIGHT = 540;
+const MAX_BASE64 = 200_000; // same as the API
 
 /** Any image the browser can show → small base64 JPEG. */
 export async function shrinkImage(image: Blob): Promise<string> {
@@ -129,5 +130,9 @@ function toJpeg(source: CanvasImageSource, width: number, height: number): strin
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.imageSmoothingQuality = 'high';
   context.drawImage(source, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/jpeg', 0.8).split(',')[1];
+  // Usually 20-40 KB; only a very noisy scan needs the lower qualities.
+  for (let quality = 0.8; ; quality -= 0.2) {
+    const jpeg = canvas.toDataURL('image/jpeg', quality).split(',')[1];
+    if (jpeg.length <= MAX_BASE64 || quality < 0.3) return jpeg;
+  }
 }

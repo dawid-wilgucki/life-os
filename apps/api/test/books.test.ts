@@ -85,6 +85,21 @@ it('lists books without loading the covers', async () => {
   expect(sent[0].url.searchParams.get('select')?.split(',')).not.toContain('cover');
 });
 
+it('touches only the books of the signed-in account', async () => {
+  google = withToken(() => Response.json({ size: '5' }));
+  await api('GET', '/api/books');
+  await api('GET', '/api/books/b1/cover');
+  await api('GET', '/api/books/b1/file');
+  await api('PATCH', '/api/books/b1', { cover: COVER });
+  await api('DELETE', '/api/books/b1');
+  const queries = sent.filter((r) => r.url.pathname.endsWith('/books'));
+  expect(queries).toHaveLength(6);
+  for (const query of queries) expect(query.url.searchParams.get('account_id')).toBe('eq.user');
+
+  await api('POST', '/api/books', { title: 'Lalka', format: 'epub', fileId: 'f1' });
+  expect(JSON.parse(sent.at(-1)!.body)).toMatchObject({ account_id: 'user', size_bytes: 5 });
+});
+
 it('serves a cover to <img>', async () => {
   const res = await worker.fetch!(new Request(`https://api.test/api/books/b1/cover?token=${await jwt()}`) as never, env, {} as never);
   expect(res.headers.get('content-type')).toBe('image/jpeg');
@@ -148,6 +163,7 @@ it('renames the file with the book, and survives a failed rename', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   const res = await api('PATCH', '/api/books/b1', { title: ' Lalka ' });
   expect(await res.json()).toEqual(book);
+  expect(JSON.parse(sent.find((r) => r.method === 'PATCH')!.body)).toEqual({ title: 'Lalka' });
   expect(JSON.parse(sent.at(-1)!.body)).toEqual({ name: 'Lalka.epub' });
 });
 
