@@ -22,7 +22,7 @@ const FORMATS: BookFormat[] = ['pdf', 'epub', 'mobi'];
 const MAX_TITLE = 300;
 const MAX_SIZE = 500 * 1024 * 1024;
 const MAX_COVER = 200_000; // base64 characters, same as the check in 0019
-const COLUMNS = 'id, title, format, size_bytes, has_cover, created_at, updated_at';
+const COLUMNS = 'id, title, format, size_bytes, has_cover, progress, reading_position, created_at, updated_at';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function toBook(row: any): Book {
@@ -32,6 +32,8 @@ function toBook(row: any): Book {
     format: row.format,
     sizeBytes: Number(row.size_bytes),
     hasCover: row.has_cover,
+    progress: row.progress,
+    position: row.reading_position ?? undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -83,6 +85,18 @@ export function parseUpdateBook(body: unknown): UpdateBookInput | { error: strin
   if (body.cover !== undefined) {
     if (!isCover(body.cover)) return { error: 'invalid_cover' };
     out.cover = body.cover;
+  }
+  if (body.progress !== undefined) {
+    const progress = body.progress as number;
+    if (!Number.isInteger(progress) || progress < 0 || progress > 100) return { error: 'invalid_progress' };
+    out.progress = progress;
+  }
+  if (body.position !== undefined) {
+    const { index, anchor } = (isRecord(body.position) ? body.position : {}) as Record<string, number>;
+    if (!Number.isInteger(index) || index < 0 || index > 1e6 || !(typeof anchor === 'number' && anchor >= 0 && anchor <= 1)) {
+      return { error: 'invalid_position' };
+    }
+    out.position = { index, anchor };
   }
   return Object.keys(out).length ? out : { error: 'nothing_to_update' };
 }
@@ -193,9 +207,10 @@ booksRouter.patch('/:id', async (c) => {
   const input = parseUpdateBook(await c.req.json().catch(() => null));
   if ('error' in input) return c.json(input, 400);
 
+  const { position, ...changes } = input;
   const { data, error } = await createSupabase(c.env)
     .from('books')
-    .update(input)
+    .update({ ...changes, ...(position && { reading_position: position }) })
     .eq('id', c.req.param('id'))
     .eq('account_id', c.get('session').sub)
     .select(`${COLUMNS}, drive_file_id`)

@@ -8,10 +8,12 @@ import { fakeKv } from './fake-kv';
 const COVER = '/9j/4AAQ';
 const row = {
   id: 'b1', title: 'Lalka', format: 'epub', size_bytes: 5, has_cover: true, drive_file_id: 'f1',
+  progress: 45, reading_position: { index: 3, anchor: 0.5 },
   created_at: '2026-12-25T10:00:00Z', updated_at: '2026-12-25T11:00:00Z',
 };
 const book = {
   id: 'b1', title: 'Lalka', format: 'epub', sizeBytes: 5, hasCover: true,
+  progress: 45, position: { index: 3, anchor: 0.5 },
   createdAt: '2026-12-25T10:00:00Z', updatedAt: '2026-12-25T11:00:00Z',
 };
 
@@ -167,6 +169,14 @@ it('renames the file with the book, and survives a failed rename', async () => {
   expect(JSON.parse(sent.at(-1)!.body)).toEqual({ name: 'Lalka.epub' });
 });
 
+it('saves the reading progress without touching Drive', async () => {
+  const position = { index: 3, anchor: 0.5 };
+  const res = await api('PATCH', '/api/books/b1', { progress: 45, position });
+  expect(await res.json()).toEqual(book);
+  expect(sent).toHaveLength(1);
+  expect(JSON.parse(sent[0].body)).toEqual({ progress: 45, reading_position: position });
+});
+
 it('validates input', () => {
   expect(parseStartUpload({ title: 'a', format: 'exe', sizeBytes: 1 })).toEqual({ error: 'invalid_format' });
   expect(parseStartUpload({ title: 'a', format: 'pdf', sizeBytes: 6e8 })).toEqual({ error: 'file_too_big' });
@@ -176,4 +186,9 @@ it('validates input', () => {
   expect(parseSaveBook({ title: ' a ', format: 'pdf', fileId: 'f' })).toEqual({ title: 'a', format: 'pdf', fileId: 'f', cover: undefined });
   expect(parseUpdateBook({})).toEqual({ error: 'nothing_to_update' });
   expect(parseUpdateBook({ cover: COVER })).toEqual({ cover: COVER });
+  for (const progress of [-1, 101, 4.5, '45', null]) expect(parseUpdateBook({ progress })).toEqual({ error: 'invalid_progress' });
+  for (const position of [null, {}, { index: -1, anchor: 0 }, { index: 1, anchor: 2 }, { index: 1, anchor: null }]) {
+    expect(parseUpdateBook({ position })).toEqual({ error: 'invalid_position' });
+  }
+  expect(parseUpdateBook({ progress: 0, position: { index: 0, anchor: 1, x: 1 } })).toEqual({ progress: 0, position: { index: 0, anchor: 1 } });
 });

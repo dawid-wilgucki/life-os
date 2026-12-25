@@ -21,5 +21,7 @@ export interface FoliateRenderer extends HTMLElement {
   next(): Promise<void>;
   prev(): Promise<void>;
   setStyles?(css: string): void;
+  /** Fixed pages only. */
+  getSpreadOf?(section: FoliateBook['sections'][number]): { index: number } | undefined;
   destroy(): void;
 }

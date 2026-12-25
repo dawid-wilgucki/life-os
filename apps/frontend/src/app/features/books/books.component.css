@@ -101,12 +101,21 @@
   animation: stand-up 0.55s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
   animation-delay: calc(min(var(--i, 0), 14) * 45ms);
 }
-/* Hover: the cover starts to open. */
-.book:hover,
-.book:focus-visible {
-  z-index: 1;
-  transform: rotateY(-14deg) scale(1.05);
-  box-shadow: 14px 6px 28px -4px rgba(0, 0, 0, 0.85), 0 0 34px -4px rgba(251, 191, 36, 0.45);
+/* Hover: the cover starts to open. Only with a mouse: on a touch screen the
+   last touched book would stay like this. */
+@media (hover: hover) {
+  .book:hover {
+    z-index: 1;
+    transform: rotateY(-14deg) scale(1.05);
+    box-shadow: 14px 6px 28px -4px rgba(0, 0, 0, 0.85), 0 0 34px -4px rgba(251, 191, 36, 0.45);
+  }
+}
+.art {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .book:focus-visible { outline: 2px solid #fde68a; }
 /* Spine crease on the left and light from above. */
@@ -115,6 +124,58 @@
   inset: 0;
   background: linear-gradient(90deg, rgba(0, 0, 0, 0.35), rgba(255, 255, 255, 0.25) 3%, rgba(0, 0, 0, 0.3) 5.5%, transparent 10%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+/* Reading progress along the top of the cover. */
+.meter {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.55rem 0.4rem 0.8rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #fef3c7;
+  background: rgba(28, 14, 4, 0.8);
+  border-bottom: 1px solid rgba(253, 230, 138, 0.25);
+  backdrop-filter: blur(6px);
+}
+.track {
+  flex: 1;
+  height: 0.4rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+.fill {
+  display: block;
+  height: 100%;
+  min-width: 0.4rem;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #d97706, #fcd34d);
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.8);
+}
+
+/* Finished: dimmed cover and a green tick, like the watched films. */
+.seen .art { filter: grayscale(0.85) brightness(0.55); }
+.tick {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  display: flex;
+  height: 2rem;
+  width: 2rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.6rem;
+  color: #fff;
+  background: linear-gradient(150deg, #4ade80, #16a34a);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 4px 14px rgba(34, 197, 94, 0.55);
+  animation: pop 0.45s 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.6) backwards;
 }
 
 .act { padding: 0.25rem; transition: color 0.15s; }
@@ -131,4 +192,7 @@
 
 @keyframes stand-up {
   from { opacity: 0; transform: translateY(-18px) rotateX(14deg) scale(0.96); }
+}
+@keyframes pop {
+  from { opacity: 0; transform: scale(0.2) rotate(-25deg); }
 }
