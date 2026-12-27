@@ -123,6 +123,25 @@ it('renews an expired token once', async () => {
   await history('range=total', 503);
 });
 
+it('works when the token cannot be stored', async () => {
+  kv.store.clear();
+  env.TOKENS.put = async () => {
+    throw new Error('KV put() limit exceeded');
+  };
+  answer = solarman(() => items({ year: 2026, generationValue: 34.8 }));
+  expect((await history('range=total')).series[0].energy).toBe(34.8);
+});
+
+it('logs why Solarman refused the login, without the credentials', async () => {
+  kv.store.clear();
+  env.SOLARMAN_EMAIL = 'me@example.com';
+  answer = () => ({ success: false, code: '2101025', msg: 'auth failed' });
+  await history('range=total', 503);
+  const logged = vi.mocked(console.warn).mock.calls.flat().join(' ');
+  expect(logged).toContain('solarman login failed: 200 2101025 auth failed');
+  expect(logged).not.toContain('me@example.com');
+});
+
 it('refuses wrong periods', async () => {
   for (const q of ['', 'range=week', 'range=constructor', 'range=day', 'range=day&date=2026-02-31', 'range=day&date=2026-12-27', 'range=month&date=2026-13', 'range=year&date=1999', 'range=total&date=2026']) {
     await history(q, 400);
