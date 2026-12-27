@@ -60,6 +60,10 @@ export const routes: Routes = [
           import('./features/devices/devices.component').then((m) => m.DevicesComponent),
       },
       {
+        path: 'solar',
+        loadComponent: () => import('./features/solar/solar.component').then((m) => m.SolarComponent),
+      },
+      {
         path: 'camera',
         loadComponent: () =>
           import('./features/camera/camera.component').then((m) => m.CameraComponent),

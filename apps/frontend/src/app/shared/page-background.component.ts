@@ -13,7 +13,8 @@ export type BgTheme =
   | 'job-search'
   | 'movies'
   | 'books'
-  | 'devices';
+  | 'devices'
+  | 'solar';
 
 /** Subtle per-page accent (active states / flat buttons). Fonts stay uniform. */
 const ACCENTS: Record<BgTheme, string> = {
@@ -30,6 +31,7 @@ const ACCENTS: Record<BgTheme, string> = {
   movies: '#8b5cf6',
   books: '#b45309',
   devices: '#2a78d6',
+  solar: '#a16207',
 };
 
 /**

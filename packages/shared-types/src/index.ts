@@ -736,6 +736,33 @@ export interface SolarCurrentData {
   updatedAt: IsoDateTime;
 }
 
+export type SolarRange = 'day' | 'month' | 'year' | 'total';
+
+/** Production of ONE installation in the asked period. */
+export interface SolarHistorySeries {
+  id: string;
+  /** Plant name from Solarman (the config label when it is not known). */
+  name: string;
+  ratedKwp: number;
+  /** false when this installation could not be read. */
+  ok: boolean;
+  /**
+   * day: x = minute of the day in Poland, value = power in W;
+   * month, year, total: x = day, month or year, value = energy in kWh.
+   */
+  points: { x: number; value: number }[];
+  /** Energy of the whole period, in kWh; null when not known. */
+  energy: number | null;
+}
+
+/** Response of GET /api/solar/history. */
+export interface SolarHistory {
+  range: SolarRange;
+  /** "2026-12-26", "2026-12", "2026", or "" for all the years. */
+  date: string;
+  series: SolarHistorySeries[];
+}
+
 /** Raw data point from Solarman currentData (diagnostic endpoint). */
 export interface SolarRawDataPoint {
   key: string;
