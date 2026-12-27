@@ -8,86 +8,14 @@ import type {
   SolarTotals,
 } from '@life-os/shared-types';
 import type { AppContext, Env } from '../types';
+import { parsePeriod, readHistory } from '../lib/solar-history';
+import { INVERTERS, type InverterConfig, TOKEN_KV_KEY, fetchWithTimeout, getToken, mintToken } from '../lib/solarman';
 import { requireAuth } from '../middleware/auth';
 
-const TOKEN_URL = 'https://globalapi.solarmanpv.com/account/v1.0/token';
 const CURRENT_URL = 'https://globalapi.solarmanpv.com/device/v1.0/currentData';
-
-interface InverterConfig {
-  id: string;
-  label: string;
-  /** Inverter SN (not the COLLECTOR/logger SN) — currentData is reported per inverter. */
-  sn: string;
-  /** Installed PV capacity, kWp. */
-  ratedKwp: number;
-}
-
-// All installations share one Solarman account/token. Serial numbers are not secrets.
-const INVERTERS: InverterConfig[] = [
-  { id: 'inst1', label: 'Instalacja 1', sn: 'T620400072248491', ratedKwp: 3.69 },
-  { id: 'inst2', label: 'Instalacja 2', sn: 'T621000002615458', ratedKwp: 5.1 },
-];
-
-const TOKEN_KV_KEY = 'solarman_token';
-// Fallback TTL if Solarman omits expires_in (~60d token, keep a safety margin).
-const DEFAULT_TTL = 55 * 24 * 3600;
-// Drop the cached token this long before its real expiry.
-const TTL_MARGIN = 3600;
 
 export const solarRouter = new Hono<AppContext>();
 solarRouter.use('*', requireAuth);
-
-/** fetch() with an abort timeout. Returns null on any network/HTTP failure. */
-async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = 8000): Promise<Response | null> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, { ...init, signal: ctrl.signal });
-    return res.ok ? res : null;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/** Mint a fresh token from Solarman and cache it in KV. Returns expiresIn (s) or null. */
-async function mintToken(env: Env): Promise<number | null> {
-  const url = `${TOKEN_URL}?appId=${encodeURIComponent(env.SOLARMAN_APP_ID)}&language=en`;
-  const res = await fetchWithTimeout(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      appSecret: env.SOLARMAN_APP_SECRET,
-      email: env.SOLARMAN_EMAIL,
-      password: env.SOLARMAN_PASSWORD_SHA256,
-    }),
-  });
-  if (!res) return null;
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const data = (await res.json()) as any;
-  const token: string | undefined = data?.access_token;
-  if (!token || data?.success === false) return null;
-
-  // expires_in comes back as a string, e.g. "5183999".
-  const expiresIn = Number(data?.expires_in);
-  const ttl = Number.isFinite(expiresIn) && expiresIn > TTL_MARGIN ? expiresIn - TTL_MARGIN : DEFAULT_TTL;
-
-  await env.TOKENS.put(TOKEN_KV_KEY, token, { expirationTtl: ttl });
-  return Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : ttl;
-}
-
-/** Cached token from KV, or mint a new one (unless forceRefresh). */
-async function getToken(env: Env, forceRefresh = false): Promise<string | null> {
-  if (!forceRefresh) {
-    const cached = await env.TOKENS.get(TOKEN_KV_KEY);
-    if (cached) return cached;
-  }
-  const ok = await mintToken(env);
-  if (ok === null) return null;
-  return env.TOKENS.get(TOKEN_KV_KEY);
-}
 
 function mapStatus(invStatus: string | undefined, deviceState: unknown): SolarStatus {
   if (invStatus === 'Grid') return 'online';
@@ -222,11 +150,11 @@ async function fetchAll(env: Env): Promise<Array<any | null> | null> {
 
 // GET /api/solar/token/refresh — force a new token, store it in KV (token never leaves the server).
 solarRouter.get('/token/refresh', async (c) => {
-  const expiresIn = await mintToken(c.env);
-  if (expiresIn === null) {
+  const minted = await mintToken(c.env);
+  if (!minted) {
     return c.json({ success: false, expiresIn: 0 } satisfies SolarTokenRefreshResult, 503);
   }
-  return c.json({ success: true, expiresIn } satisfies SolarTokenRefreshResult);
+  return c.json({ success: true, expiresIn: minted.expiresIn } satisfies SolarTokenRefreshResult);
 });
 
 // GET /api/solar/current — live PV data per inverter plus combined totals.
@@ -240,6 +168,15 @@ solarRouter.get('/current', async (c) => {
     total: computeTotals(inverters),
     updatedAt: new Date().toISOString(),
   } satisfies SolarCurrentData);
+});
+
+// GET /api/solar/history?range=day&date=2026-12-26 — production of each installation:
+// power through a day, or energy per day, month or year.
+solarRouter.get('/history', async (c) => {
+  const period = parsePeriod(c.req.query('range'), c.req.query('date'), new Date());
+  if (!period) return c.json({ error: 'invalid_period' }, 400);
+  const history = await readHistory(c.env, period);
+  return history ? c.json(history) : c.json({ error: 'solarman_unavailable' }, 503);
 });
 
 // GET /api/solar/debug — raw Solarman dataList per inverter, to verify key names

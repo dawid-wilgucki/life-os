@@ -2,8 +2,6 @@ import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular
 import type { WeatherKind } from './weather.service';
 import type { GeocodingResult } from './weather.service';
 import { WeatherService } from './weather.service';
-import type { SolarStatus } from '@life-os/shared-types';
-import { SolarService } from './solar.service';
 
 const WEATHER_EMOJI: Record<WeatherKind, string> = {
   sun: '☀️',
@@ -21,14 +19,12 @@ const WEATHER_LABEL: Record<WeatherKind, string> = {
   storm: 'Burza',
 };
 
-const SOLAR_REFRESH_MS = 5 * 60 * 1000;
-
 @Component({
   selector: 'app-krakow-status',
   standalone: true,
   template: `
     <section class="lo-card relative overflow-hidden p-5">
-      <!-- Top row: location/date + weather + inverter status -->
+      <!-- Top row: location/date + weather -->
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 class="flex items-center gap-1.5 text-lg font-semibold text-slate-200">
@@ -81,16 +77,11 @@ const SOLAR_REFRESH_MS = 5 * 60 * 1000;
               {{ weather.temperature() !== null ? weather.temperature() + '°C' : '—' }}
             </span>
           </div>
-          <div class="mt-0.5 flex items-center justify-end gap-3 text-sm">
-            <span class="text-slate-400">{{ label() }}</span>
-            @if (solar.status() !== 'unknown') {
-              <span class="font-medium" [class]="statusClass()">{{ statusDot() }} {{ statusLabel() }}</span>
-            }
-          </div>
+          <div class="mt-0.5 text-sm text-slate-400">{{ label() }}</div>
         </div>
       </div>
 
-      <!-- Stats line: sun times + PV power/energy -->
+      <!-- Stats line: sun times -->
       <div class="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-slate-400">
         @if (weather.sunrise()) {
           <span>🌅 Wschód {{ timeOf(weather.sunrise()) }}</span>
@@ -98,44 +89,9 @@ const SOLAR_REFRESH_MS = 5 * 60 * 1000;
         @if (weather.sunset()) {
           <span>🌇 Zachód {{ timeOf(weather.sunset()) }}</span>
         }
-        @if (solar.status() !== 'unknown') {
-          <span class="font-semibold text-amber-300">
-            ⚡ <span class="font-normal text-slate-400">Moc teraz:</span> {{ powerLabel() }}
-          </span>
-          <span>📅 <span class="text-slate-500">Produkcja dziś:</span> {{ energyTodayLabel() }}</span>
-          @if (solar.energyTotal() !== null) {
-            <span>📊 <span class="text-slate-500">Łącznie:</span> {{ energyTotalLabel() }}</span>
-          }
-        }
       </div>
 
-      <!-- Per-installation breakdown (the stats line above is the combined total) -->
-      @if (solar.inverters().length > 1) {
-        <div class="mt-3 grid gap-2 sm:grid-cols-2">
-          @for (inv of solar.inverters(); track inv.id) {
-            <div class="rounded-lg border border-surface-800 bg-surface-900/40 px-3 py-2 text-sm">
-              <div class="flex items-center justify-between gap-2">
-                <span class="font-medium text-slate-300">
-                  {{ inv.label }}
-                  <span class="font-normal text-slate-500">· {{ inv.ratedKwp.toLocaleString('pl-PL') }} kWp</span>
-                </span>
-                <span class="text-xs" [class]="inverterStatusClass(inv.status, inv.ok)">
-                  {{ inv.ok ? inverterStatusText(inv.status) : 'Brak danych' }}
-                </span>
-              </div>
-              @if (inv.ok) {
-                <div class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-400">
-                  <span class="font-semibold text-amber-300">⚡ {{ inv.powerNow.toLocaleString('pl-PL') }} W</span>
-                  <span>📅 {{ inv.energyToday.toLocaleString('pl-PL') }} kWh</span>
-                  <span class="text-slate-500">🌡️ {{ inv.temperature }} °C</span>
-                </div>
-              }
-            </div>
-          }
-        </div>
-      }
-
-      <!-- 4-day forecast + token refresh -->
+      <!-- 4-day forecast -->
       @if (weather.forecast().length) {
         <div class="mt-4 border-t border-surface-800 pt-4">
           <div class="grid grid-cols-4 gap-2 text-center">
@@ -154,29 +110,17 @@ const SOLAR_REFRESH_MS = 5 * 60 * 1000;
           </div>
         </div>
       }
-
-      <div class="mt-3 flex justify-end">
-        <button
-          class="lo-btn-ghost text-xs"
-          [disabled]="solar.tokenRefreshing()"
-          (click)="solar.refreshToken()"
-        >
-          {{ solar.tokenRefreshing() ? '⏳ Odświeżanie…' : '🔄 Odśwież token' }}
-        </button>
-      </div>
     </section>
   `,
 })
 export class KrakowStatusComponent implements OnInit, OnDestroy {
   weather = inject(WeatherService);
-  solar = inject(SolarService);
 
   showSearch = signal(false);
   searchQuery = signal('');
   searchResults = signal<GeocodingResult[]>([]);
 
   private now = signal(new Date());
-  private solarTimer?: ReturnType<typeof setInterval>;
   private searchTimer?: ReturnType<typeof setTimeout>;
 
   dateLabel = computed(() =>
@@ -185,65 +129,8 @@ export class KrakowStatusComponent implements OnInit, OnDestroy {
   emoji = computed(() => WEATHER_EMOJI[this.weather.kind()]);
   label = computed(() => WEATHER_LABEL[this.weather.kind()]);
 
-  powerLabel = computed(() => {
-    const p = this.solar.powerNow();
-    return p !== null ? `${p.toLocaleString('pl-PL')} W` : '— W';
-  });
-  energyTodayLabel = computed(() => {
-    const e = this.solar.energyToday();
-    return e !== null ? `${e} kWh` : '— kWh';
-  });
-  energyTotalLabel = computed(() => {
-    const e = this.solar.energyTotal();
-    return e !== null ? `${e.toLocaleString('pl-PL')} kWh` : '— kWh';
-  });
-  inverterStatusText(status: SolarStatus): string {
-    switch (status) {
-      case 'online': return 'Online';
-      case 'alarm': return 'Alarm';
-      case 'offline': return 'Offline';
-      default: return 'Unknown';
-    }
-  }
-  inverterStatusClass(status: SolarStatus, ok: boolean): string {
-    if (!ok) return 'text-slate-500';
-    switch (status) {
-      case 'online': return 'text-emerald-400';
-      case 'alarm': return 'text-amber-400';
-      case 'offline': return 'text-red-400';
-      default: return 'text-slate-500';
-    }
-  }
-
-  statusDot = computed(() => {
-    switch (this.solar.status()) {
-      case 'online': return '🟢';
-      case 'alarm': return '🟡';
-      case 'offline': return '🔴';
-      default: return '⚪';
-    }
-  });
-  statusLabel = computed(() => {
-    switch (this.solar.status()) {
-      case 'online': return 'Online';
-      case 'alarm': return 'Alarm';
-      case 'offline': return 'Offline';
-      default: return 'Unknown';
-    }
-  });
-  statusClass = computed(() => {
-    switch (this.solar.status()) {
-      case 'online': return 'text-emerald-400';
-      case 'alarm': return 'text-amber-400';
-      case 'offline': return 'text-red-400';
-      default: return 'text-slate-500';
-    }
-  });
-
   ngOnInit(): void {
     this.weather.load();
-    this.solar.load();
-    this.solarTimer = setInterval(() => this.solar.load(), SOLAR_REFRESH_MS);
 
     // Silently update location if geolocation is already granted.
     if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
@@ -258,7 +145,6 @@ export class KrakowStatusComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    if (this.solarTimer) clearInterval(this.solarTimer);
     if (this.searchTimer) clearTimeout(this.searchTimer);
   }
 
