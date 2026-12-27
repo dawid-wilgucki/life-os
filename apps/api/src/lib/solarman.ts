@@ -49,19 +49,29 @@ export async function mintToken(env: Env): Promise<{ token: string; expiresIn: n
       email: env.SOLARMAN_EMAIL,
       password: env.SOLARMAN_PASSWORD_SHA256,
     }),
-  });
-  if (!res) return null;
+  }, 8000, true);
+  if (!res) {
+    console.warn('solarman login failed: no answer');
+    return null;
+  }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const data = (await res.json()) as any;
+  const data = (await res.json().catch(() => null)) as any;
   const token: string | undefined = data?.access_token;
-  if (!token || data?.success === false) return null;
+  if (!token || data?.success === false) {
+    // Only the code and its description: the answer of a good login holds the token.
+    console.warn(`solarman login failed: ${res.status} ${String(data?.code ?? '')} ${String(data?.msg ?? '')}`);
+    return null;
+  }
 
   // expires_in comes back as a string, e.g. "5183999".
   const expiresIn = Number(data?.expires_in);
   const ttl = Number.isFinite(expiresIn) && expiresIn > TTL_MARGIN ? expiresIn - TTL_MARGIN : DEFAULT_TTL;
 
-  await env.TOKENS.put(TOKEN_KV_KEY, token, { expirationTtl: ttl });
+  // The free KV plan has a daily write limit; the token is good without the copy too.
+  await env.TOKENS.put(TOKEN_KV_KEY, token, { expirationTtl: ttl }).catch((err) =>
+    console.warn('solarman token not kept', err),
+  );
   return { token, expiresIn: Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : ttl };
 }
 

@@ -68,7 +68,9 @@ async function readPlants(env: Env): Promise<Record<string, Plant> | null> {
   }
   // Remember only a complete answer.
   if (INVERTERS.every((i) => plants[i.id])) {
-    await env.TOKENS.put(PLANTS_KV_KEY, JSON.stringify(plants), { expirationTtl: PLANTS_TTL });
+    await env.TOKENS.put(PLANTS_KV_KEY, JSON.stringify(plants), { expirationTtl: PLANTS_TTL }).catch((err) =>
+      console.warn('solar: plant list not kept', err),
+    );
   }
   return plants;
 }
