@@ -34,5 +34,5 @@ psql "$SUPABASE_DB_URL" -f 0001_google_accounts.sql
 - `0020_book_progress.sql` adds the reading progress to the books. Idempotent.
 - `0021_movie_videos.sql` gives every film and episode its own row (player, resume
   point), prepares the films for TMDB details and adds the functions
-  `save_movie_video` and `merge_movies`. Run it **before** deploying the Worker
-  that needs it, and once more after. Idempotent.
+  `save_movie_video`, `update_movie` and `merge_movies`. Run it **before**
+  deploying the Worker that needs it. Idempotent.

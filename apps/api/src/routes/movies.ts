@@ -172,30 +172,15 @@ moviesRouter.patch('/:id', async (c) => {
   const input = parseUpdateMovie(await c.req.json().catch(() => null));
   if ('error' in input) return c.json(input, 400);
 
-  const { season, episode, ...changes } = input;
   const db = createSupabase(c.env);
   const id = c.req.param('id');
+  const updated = await db.rpc('update_movie', { p_id: id, p_changes: input });
+  if (updated.error?.code === UNIQUE_VIOLATION) return c.json({ error: 'episode_exists' }, 409);
+  if (updated.error) return c.json({ error: 'db_error', detail: updated.error.message }, 500);
+  if (!updated.data) return c.json({ error: 'not_found' }, 404);
 
-  if (season !== undefined || episode !== undefined) {
-    const videos = await db.from('movie_videos').select('id, last_played_at, created_at').eq('movie_id', id);
-    if (videos.error) return c.json({ error: 'db_error', detail: videos.error.message }, 500);
-    const current = sortVideos(videos.data)[0];
-    if (!current) return c.json({ error: 'not_found' }, 404);
-    // undefined is left out of the request, so only the given number changes.
-    const { error } = await db.from('movie_videos').update({ season, episode }).eq('id', current.id);
-    if (error?.code === UNIQUE_VIOLATION) return c.json({ error: 'episode_exists' }, 409);
-    if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
-  }
-
-  const { data, error } = await db
-    .from('movies')
-    // Set here, because the trigger does not see a change of the episode.
-    .update({ ...changes, updated_at: new Date().toISOString() })
-    .eq('id', id)
-    .select(COLUMNS)
-    .maybeSingle();
+  const { data, error } = await db.from('movies').select(COLUMNS).eq('id', id).single();
   if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
-  if (!data) return c.json({ error: 'not_found' }, 404);
   return c.json(toMovie(data));
 });
 

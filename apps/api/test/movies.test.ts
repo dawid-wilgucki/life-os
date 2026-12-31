@@ -106,27 +106,18 @@ it('rejects bad input before reaching the database', async () => {
   expect(requests).toEqual([]);
 });
 
-it('updates the status and the episode, each in its own table', async () => {
-  reply = (path, method) => Response.json(path.endsWith('/movies') ? row : method === 'GET' ? [video] : null);
-  expect(await api('PATCH', '/m1', { status: 'watching', episode: null })).toEqual({ status: 200, body: movie });
-  expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([
-    'GET /rest/v1/movie_videos', 'PATCH /rest/v1/movie_videos', 'PATCH /rest/v1/movies',
-  ]);
-  expect(requests[1].body).toEqual({ episode: null });
-  expect(requests[1].query).toContain('id=eq.v1');
-  expect(requests[2].body).toEqual({ status: 'watching', updated_at: expect.any(String) });
-  expect(requests[2].query).toContain('id=eq.m1');
-});
-
-it('leaves the videos alone when only the status changes', async () => {
-  await api('PATCH', '/m1', { status: 'watched' });
-  expect(requests.map((r) => r.path)).toEqual(['/rest/v1/movies']);
+it('updates a film through one database function', async () => {
+  reply = (path) => Response.json(path.includes('/rpc/') ? true : row);
+  expect(await api('PATCH', '/m1', { status: 'watching', season: 2, episode: null })).toEqual({ status: 200, body: movie });
+  expect(requests[0]).toMatchObject({ method: 'POST', path: '/rest/v1/rpc/update_movie' });
+  // Only the given fields: null clears the episode, a missing field stays as it is.
+  expect(requests[0].body).toEqual({ p_id: 'm1', p_changes: { status: 'watching', season: 2, episode: null } });
+  expect(requests[1].query).toContain('id=eq.m1');
 });
 
 it('refuses an episode number that is already taken', async () => {
-  reply = (_path, method) => (method === 'GET' ? Response.json([video]) : Response.json({ code: '23505', message: 'x' }, { status: 409 }));
+  reply = () => Response.json({ code: '23505', message: 'x' }, { status: 409 });
   expect(await api('PATCH', '/m1', { episode: 3 })).toEqual({ status: 409, body: { error: 'episode_exists' } });
-  expect(requests).toHaveLength(2);
 });
 
 it('deletes a single movie', async () => {
@@ -137,9 +128,8 @@ it('deletes a single movie', async () => {
 });
 
 it('answers 404 when the updated movie is gone', async () => {
-  reply = () => Response.json([]);
+  reply = () => Response.json(false);
   expect((await api('PATCH', '/nope', { status: 'watched' })).status).toBe(404);
-  expect((await api('PATCH', '/nope', { episode: 1 })).status).toBe(404);
 });
 
 it('reports a database error, e.g. before the migration is applied', async () => {

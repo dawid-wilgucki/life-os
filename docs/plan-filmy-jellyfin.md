@@ -128,7 +128,7 @@ Każdy etap to osobny PR i działająca aplikacja.
 
 Etap 0 można robić równolegle z 1, 2 i 3. **Jeśli się nie uda**, odpada automat z etapu 4, a zostaje ręczny zapis czasu. Reszta planu się nie zmienia.
 
-**Kolejność wdrożenia etapu 1:** najpierw SQL w Supabase, potem scalenie (Worker wdraża się sam po scaleniu do `main`), na końcu ten sam SQL jeszcze raz. Drugi przebieg przenosi filmy dodane w międzyczasie i jest bezpieczny.
+**Kolejność wdrożenia etapu 1:** najpierw cały SQL w Supabase, potem scalenie (Worker wdraża się sam po scaleniu do `main`). Zmiany, które stary Worker zapisze w międzyczasie, przenosi wyzwalacz w bazie.
 
 ## 9. Ryzyka
 
