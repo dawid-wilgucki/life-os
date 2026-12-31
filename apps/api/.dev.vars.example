@@ -26,6 +26,8 @@ SHELLY_SERVER_URI=https://shelly-XX-eu.shelly.cloud
 SHELLY_WEBHOOK_SECRET=long-random-string
 # Optional personal/internal-use market data key (Twelve Data Basic).
 TWELVE_DATA_API_KEY=your-twelve-data-api-key
+# TMDB film details: themoviedb.org → Settings → API → API Read Access Token (the long one).
+TMDB_READ_TOKEN=eyJ...
 # myfund read-only API key; never put this value in frontend code.
 MYFUND_API_KEY=your-myfund-api-key
 MYFUND_PORTFOLIOS=["Portfolio A","Portfolio B"]

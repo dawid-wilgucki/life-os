@@ -1,11 +1,17 @@
 import { Hono } from 'hono';
-import type { Movie, MovieStatus, MovieVideo, SaveMovieInput, UpdateMovieInput } from '@life-os/shared-types';
+import type { MatchMovieInput, Movie, MovieStatus, MovieVideo, SaveMovieInput, UpdateMovieInput } from '@life-os/shared-types';
 import type { AppContext } from '../types';
 import { requireAuth } from '../middleware/auth';
 import { createSupabase } from '../lib/supabase';
+import { TmdbError, fetchDetails, searchTmdb } from '../lib/tmdb';
 
 export const moviesRouter = new Hono<AppContext>();
 moviesRouter.use('*', requireAuth);
+moviesRouter.onError((err, c) => {
+  if (err instanceof TmdbError) return c.json({ error: err.code }, err.status);
+  console.error('movies error', err);
+  return c.json({ error: 'internal_error' }, 500);
+});
 
 const STATUSES: MovieStatus[] = ['to_watch', 'watching', 'watched'];
 const MAX_TITLE = 300;
@@ -55,6 +61,9 @@ function toMovie(row: any): Movie {
     posterUrl: row.poster_url ?? undefined,
     season: current?.season,
     episode: current?.episode,
+    tmdbType: row.tmdb_type ?? undefined,
+    tmdbId: row.tmdb_id ?? undefined,
+    details: row.details ?? undefined,
     videos,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -132,6 +141,14 @@ export function parseUpdateMovie(body: unknown): UpdateMovieInput | { error: str
   return Object.keys(out).length ? out : { error: 'nothing_to_update' };
 }
 
+export function parseMatch(body: unknown): MatchMovieInput | { error: string } {
+  if (!isRecord(body)) return { error: 'invalid_body' };
+  const { tmdbType, tmdbId } = body;
+  if (tmdbType !== 'movie' && tmdbType !== 'tv') return { error: 'invalid_type' };
+  if (!isInRange(tmdbId, 2 ** 31 - 1) || tmdbId === 0) return { error: 'invalid_id' };
+  return { tmdbType, tmdbId };
+}
+
 // GET /api/movies — most recently touched first.
 moviesRouter.get('/', async (c) => {
   const { data, error } = await createSupabase(c.env)
@@ -165,6 +182,51 @@ moviesRouter.post('/', async (c) => {
   const { data, error } = await db.from('movies').select(COLUMNS).eq('id', saved.data).single();
   if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
   return c.json(toMovie(data), 201);
+});
+
+// GET /api/movies/lookup?q=&year= — titles in TMDB to choose from.
+moviesRouter.get('/lookup', async (c) => {
+  const query = parseTitle(c.req.query('q'));
+  if (!query) return c.json({ error: 'title_required' }, 400);
+  return c.json(await searchTmdb(c.env, query, Number(c.req.query('year')) || undefined));
+});
+
+// PUT /api/movies/:id/match — the film is this title in TMDB: take its name and details.
+moviesRouter.put('/:id/match', async (c) => {
+  const input = parseMatch(await c.req.json().catch(() => null));
+  if ('error' in input) return c.json(input, 400);
+
+  const { title, details } = await fetchDetails(c.env, input.tmdbType, input.tmdbId);
+  const db = createSupabase(c.env);
+  const { data, error } = await db
+    .from('movies')
+    .update({
+      ...(title && { title: title.slice(0, MAX_TITLE) }),
+      tmdb_type: input.tmdbType,
+      tmdb_id: input.tmdbId,
+      details,
+      details_fetched_at: new Date().toISOString(),
+    })
+    .eq('id', c.req.param('id'))
+    .select(COLUMNS)
+    .maybeSingle();
+  if (error?.code === UNIQUE_VIOLATION) return c.json({ error: 'already_saved' }, 409);
+  if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
+  if (!data) return c.json({ error: 'not_found' }, 404);
+  return c.json(toMovie(data));
+});
+
+// DELETE /api/movies/:id/match — it was the wrong title. The name stays.
+moviesRouter.delete('/:id/match', async (c) => {
+  const { data, error } = await createSupabase(c.env)
+    .from('movies')
+    .update({ tmdb_type: null, tmdb_id: null, details: null, details_fetched_at: null })
+    .eq('id', c.req.param('id'))
+    .select(COLUMNS)
+    .maybeSingle();
+  if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
+  if (!data) return c.json({ error: 'not_found' }, 404);
+  return c.json(toMovie(data));
 });
 
 // PATCH /api/movies/:id — season and episode belong to the current video.

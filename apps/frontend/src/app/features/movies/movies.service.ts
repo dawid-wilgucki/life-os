@@ -1,6 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { tap } from 'rxjs';
-import type { Movie, SaveMovieInput, UpdateMovieInput } from '@life-os/shared-types';
+import type { MatchMovieInput, Movie, SaveMovieInput, TmdbHit, UpdateMovieInput } from '@life-os/shared-types';
 import { ApiService } from '../../core/api.service';
 import { ToastService } from '../../core/toast.service';
 
@@ -35,9 +35,30 @@ export class MoviesService {
       .pipe(tap((m) => this.movies.update((all) => [m, ...all.filter((x) => x.id !== m.id)])));
   }
 
+  /** Titles in TMDB that fit the query. */
+  lookup(query: string, year?: number) {
+    return this.api.get<TmdbHit[]>('/api/movies/lookup', { q: query, ...(year && { year }) });
+  }
+
+  /** Takes the name, poster, description and cast from TMDB. */
+  match(id: string, { tmdbType, tmdbId }: MatchMovieInput) {
+    return this.api.put<Movie>(`/api/movies/${id}/match`, { tmdbType, tmdbId }).pipe(tap((m) => this.replace(m)));
+  }
+
+  unmatch(id: string): void {
+    this.api.delete<Movie>(`/api/movies/${id}/match`).subscribe({
+      next: (m) => this.replace(m),
+      error: () => this.toast.error('Nie udało się usunąć opisu.'),
+    });
+  }
+
+  private replace(movie: Movie): void {
+    this.movies.update((all) => all.map((x) => (x.id === movie.id ? movie : x)));
+  }
+
   update(id: string, input: UpdateMovieInput): void {
     this.api.patch<Movie>(`/api/movies/${id}`, input).subscribe({
-      next: (m) => this.movies.update((all) => all.map((x) => (x.id === id ? m : x))),
+      next: (m) => this.replace(m),
       error: () => this.toast.error('Nie udało się zapisać zmiany.'),
     });
   }
