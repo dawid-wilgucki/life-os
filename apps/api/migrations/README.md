@@ -5,7 +5,7 @@ policies**, so only the Worker's service-role key can read/write them.
 
 ## Apply
 
-**Option A — Supabase SQL editor:** paste each file in order (0001 → 0019) and run.
+**Option A — Supabase SQL editor:** paste each file in order (0001 → 0021) and run.
 
 **Option B — Supabase CLI:**
 
@@ -13,7 +13,7 @@ policies**, so only the Worker's service-role key can read/write them.
 supabase db push           # if using the CLI migration workflow
 # or apply directly:
 psql "$SUPABASE_DB_URL" -f 0001_google_accounts.sql
-# ...through 0019
+# ...through 0021
 ```
 
 ## Notes
@@ -32,3 +32,7 @@ psql "$SUPABASE_DB_URL" -f 0001_google_accounts.sql
 - `0019_books.sql` creates the bookshelf (details and small covers; the files are
   on Google Drive) and adds `google_accounts.books_refresh_token`. Idempotent.
 - `0020_book_progress.sql` adds the reading progress to the books. Idempotent.
+- `0021_movie_videos.sql` gives every film and episode its own row (player, resume
+  point), prepares the films for TMDB details and adds the functions
+  `save_movie_video` and `merge_movies`. Run it **before** deploying the Worker
+  that needs it, and once more after. Idempotent.

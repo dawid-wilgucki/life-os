@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import type { Movie, MovieStatus, SaveMovieInput, UpdateMovieInput } from '@life-os/shared-types';
+import type { Movie, MovieStatus, MovieVideo, SaveMovieInput, UpdateMovieInput } from '@life-os/shared-types';
 import type { AppContext } from '../types';
 import { requireAuth } from '../middleware/auth';
 import { createSupabase } from '../lib/supabase';
@@ -10,18 +10,52 @@ moviesRouter.use('*', requireAuth);
 const STATUSES: MovieStatus[] = ['to_watch', 'watching', 'watched'];
 const MAX_TITLE = 300;
 const MAX_URL = 2000;
+// PostgreSQL error codes.
+const FOREIGN_KEY_VIOLATION = '23503';
+const UNIQUE_VIOLATION = '23505';
+
+const COLUMNS = '*, movie_videos(*)';
+const EPISODE_LIMITS = [['season', 999], ['episode', 9999]] as const;
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function toVideo(row: any): MovieVideo {
+  return {
+    id: row.id,
+    season: row.season ?? undefined,
+    episode: row.episode ?? undefined,
+    pageUrl: row.page_url ?? undefined,
+    embedUrl: row.embed_url ?? undefined,
+    position: row.position_seconds,
+    duration: row.duration_seconds ?? undefined,
+    lastPlayedAt: row.last_played_at ?? undefined,
+    watchedAt: row.watched_at ?? undefined,
+  };
+}
+
+/** The current video first: the last one played, or else the last one added. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function sortVideos(rows: any[]): any[] {
+  const time = (value: string | null) => (value ? Date.parse(value) : 0);
+  return [...rows].sort(
+    (a, b) => time(b.last_played_at) - time(a.last_played_at) || time(b.created_at) - time(a.created_at),
+  );
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function toMovie(row: any): Movie {
+  const videos = sortVideos(row.movie_videos ?? []).map(toVideo);
+  const current = videos[0];
   return {
     id: row.id,
     title: row.title,
     status: row.status,
-    pageUrl: row.page_url ?? undefined,
-    embedUrl: row.embed_url ?? undefined,
+    pageUrl: current?.pageUrl,
+    embedUrl: current?.embedUrl,
     posterUrl: row.poster_url ?? undefined,
-    season: row.season ?? undefined,
-    episode: row.episode ?? undefined,
+    season: current?.season,
+    episode: current?.episode,
+    videos,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -48,6 +82,10 @@ function parseTitle(value: unknown): string | null {
   return value.trim().slice(0, MAX_TITLE) || null;
 }
 
+function isInRange(value: unknown, max: number): value is number {
+  return Number.isInteger(value) && (value as number) >= 0 && (value as number) <= max;
+}
+
 /** Validate a save request; returns the parsed input or an error code. */
 export function parseSaveMovie(body: unknown): SaveMovieInput | { error: string } {
   if (!isRecord(body)) return { error: 'invalid_body' };
@@ -58,7 +96,18 @@ export function parseSaveMovie(body: unknown): SaveMovieInput | { error: string 
   const posterUrl = parseUrl(body.posterUrl);
   if (pageUrl === null || embedUrl === null || posterUrl === null) return { error: 'invalid_url' };
   if (!pageUrl && !embedUrl) return { error: 'link_required' };
-  return { title, pageUrl, embedUrl, posterUrl };
+  const out: SaveMovieInput = { title, pageUrl, embedUrl, posterUrl };
+  for (const [key, max] of EPISODE_LIMITS) {
+    const value = body[key];
+    if (value === undefined || value === null) continue;
+    if (!isInRange(value, max)) return { error: `invalid_${key}` };
+    out[key] = value;
+  }
+  if (body.movieId !== undefined) {
+    if (typeof body.movieId !== 'string' || !UUID.test(body.movieId)) return { error: 'invalid_movie' };
+    out.movieId = body.movieId;
+  }
+  return out;
 }
 
 /** Validate a partial update; null clears season/episode. */
@@ -74,13 +123,11 @@ export function parseUpdateMovie(body: unknown): UpdateMovieInput | { error: str
     if (!STATUSES.includes(body.status as MovieStatus)) return { error: 'invalid_status' };
     out.status = body.status as MovieStatus;
   }
-  for (const [key, max] of [['season', 999], ['episode', 9999]] as const) {
+  for (const [key, max] of EPISODE_LIMITS) {
     const value = body[key];
     if (value === undefined) continue;
-    if (value !== null && (!Number.isInteger(value) || (value as number) < 0 || (value as number) > max)) {
-      return { error: `invalid_${key}` };
-    }
-    out[key] = value as number | null;
+    if (value !== null && !isInRange(value, max)) return { error: `invalid_${key}` };
+    out[key] = value;
   }
   return Object.keys(out).length ? out : { error: 'nothing_to_update' };
 }
@@ -89,42 +136,63 @@ export function parseUpdateMovie(body: unknown): UpdateMovieInput | { error: str
 moviesRouter.get('/', async (c) => {
   const { data, error } = await createSupabase(c.env)
     .from('movies')
-    .select('*')
+    .select(COLUMNS)
     .order('updated_at', { ascending: false });
   if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
   return c.json((data ?? []).map(toMovie));
 });
 
-// POST /api/movies — add, or refresh the links when the page is already saved.
-// Status and episode are left out on purpose, so a refresh keeps them.
+// POST /api/movies — add a film or an episode, or refresh the links when the
+// page is already saved. A refresh keeps the status, the episode and the resume point.
 moviesRouter.post('/', async (c) => {
   const input = parseSaveMovie(await c.req.json().catch(() => null));
   if ('error' in input) return c.json(input, 400);
 
-  const row: Record<string, string> = { title: input.title };
-  if (input.pageUrl) row.page_url = input.pageUrl;
-  if (input.embedUrl) row.embed_url = input.embedUrl;
-  if (input.posterUrl) row.poster_url = input.posterUrl;
+  const db = createSupabase(c.env);
+  const saved = await db.rpc('save_movie_video', {
+    p_title: input.title,
+    p_page_url: input.pageUrl ?? null,
+    p_embed_url: input.embedUrl ?? null,
+    p_poster_url: input.posterUrl ?? null,
+    p_season: input.season ?? null,
+    p_episode: input.episode ?? null,
+    p_movie_id: input.movieId ?? null,
+  });
+  if (saved.error?.code === FOREIGN_KEY_VIOLATION) return c.json({ error: 'not_found' }, 404);
+  if (saved.error?.code === UNIQUE_VIOLATION) return c.json({ error: 'already_saved' }, 409);
+  if (saved.error) return c.json({ error: 'db_error', detail: saved.error.message }, 500);
 
-  const { data, error } = await createSupabase(c.env)
-    .from('movies')
-    .upsert(row, { onConflict: 'page_url' })
-    .select()
-    .single();
+  const { data, error } = await db.from('movies').select(COLUMNS).eq('id', saved.data).single();
   if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
   return c.json(toMovie(data), 201);
 });
 
-// PATCH /api/movies/:id
+// PATCH /api/movies/:id — season and episode belong to the current video.
 moviesRouter.patch('/:id', async (c) => {
   const input = parseUpdateMovie(await c.req.json().catch(() => null));
   if ('error' in input) return c.json(input, 400);
 
-  const { data, error } = await createSupabase(c.env)
+  const { season, episode, ...changes } = input;
+  const db = createSupabase(c.env);
+  const id = c.req.param('id');
+
+  if (season !== undefined || episode !== undefined) {
+    const videos = await db.from('movie_videos').select('id, last_played_at, created_at').eq('movie_id', id);
+    if (videos.error) return c.json({ error: 'db_error', detail: videos.error.message }, 500);
+    const current = sortVideos(videos.data)[0];
+    if (!current) return c.json({ error: 'not_found' }, 404);
+    // undefined is left out of the request, so only the given number changes.
+    const { error } = await db.from('movie_videos').update({ season, episode }).eq('id', current.id);
+    if (error?.code === UNIQUE_VIOLATION) return c.json({ error: 'episode_exists' }, 409);
+    if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
+  }
+
+  const { data, error } = await db
     .from('movies')
-    .update(input)
-    .eq('id', c.req.param('id'))
-    .select()
+    // Set here, because the trigger does not see a change of the episode.
+    .update({ ...changes, updated_at: new Date().toISOString() })
+    .eq('id', id)
+    .select(COLUMNS)
     .maybeSingle();
   if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
   if (!data) return c.json({ error: 'not_found' }, 404);

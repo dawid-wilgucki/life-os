@@ -425,7 +425,7 @@ export interface Movie {
   id: string;
   title: string;
   status: MovieStatus;
-  /** Page the film was saved from; unique, so saving it again refreshes the links. */
+  /** Page the film was saved from. Saving it again refreshes the links. */
   pageUrl?: string;
   /** Player address shown in an iframe. */
   embedUrl?: string;
@@ -433,8 +433,25 @@ export interface Movie {
   /** Where the user stopped in a series. */
   season?: number;
   episode?: number;
+  /** All saved players. The links and the episode above come from the first one. */
+  videos: MovieVideo[];
   createdAt: IsoDateTime;
   updatedAt: IsoDateTime;
+}
+
+/** The player of a film (no season and episode) or of one episode. */
+export interface MovieVideo {
+  id: string;
+  season?: number;
+  episode?: number;
+  pageUrl?: string;
+  embedUrl?: string;
+  /** Where to resume, in seconds. */
+  position: number;
+  /** Length in seconds. */
+  duration?: number;
+  lastPlayedAt?: IsoDateTime;
+  watchedAt?: IsoDateTime;
 }
 
 /** Needs at least one of pageUrl / embedUrl. All URLs must be https. */
@@ -443,6 +460,10 @@ export interface SaveMovieInput {
   pageUrl?: string;
   embedUrl?: string;
   posterUrl?: string;
+  season?: number;
+  episode?: number;
+  /** Add the video to this film or series instead of creating a new entry. */
+  movieId?: string;
 }
 
 export interface UpdateMovieInput {
