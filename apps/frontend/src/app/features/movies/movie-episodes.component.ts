@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import type { Episode, Movie, MovieVideo } from '@life-os/shared-types';
-import type { Subscription } from 'rxjs';
+import { type Observable, type Subscription, of, switchMap } from 'rxjs';
 import { ToastService } from '../../core/toast.service';
 import { tmdbImage } from './film-title';
 import { parseEmbed } from './movie-link';
@@ -191,7 +191,9 @@ export class MovieEpisodesComponent {
     if (embedUrl === null || (!embedUrl && !video)) return this.toast.error('Wklej poprawny link do odtwarzacza.');
     const isNumber = (n: number | null): n is number => Number.isInteger(n) && n! >= 0;
     const [season, episode] = video ? [this.newSeason, this.newEpisode] : [this.season(), row.number!];
-    const moved = !!video && (seasonOf(video) !== season || video.episode !== episode);
+    // A new link alone needs no number.
+    const unnumbered = video?.episode === undefined && episode === null && season === (video?.season ?? this.season());
+    const moved = !!video && !unnumbered && (seasonOf(video) !== season || video.episode !== episode);
     if (moved && (!isNumber(season) || !isNumber(episode))) return this.toast.error('Podaj sezon i odcinek.');
 
     const fail = (err: { status?: number; error?: { error?: string } }) =>
@@ -200,16 +202,16 @@ export class MovieEpisodesComponent {
         : err.status === 409 ? 'Ten link należy już do innego filmu na liście.'
         : 'Nie udało się zapisać odcinka.',
       );
-    if (embedUrl) {
-      // The old numbers: they say which player the link replaces.
-      const target = video ? { season: video.season, episode: video.episode } : { season: season!, episode: episode! };
-      this.svc.save({ title: this.movie().title, movieId: this.movie().id, embedUrl, ...target }).subscribe({ error: fail });
-    }
-    if (moved) {
-      // A finished episode with a new number is the next one in the same player.
-      const again = video.watchedAt ? { watched: false } : {};
-      this.svc.updateVideo(video.id, { season: season!, episode: episode!, ...again }).subscribe({ error: fail });
-    }
+    // The old numbers: they say which player the link replaces.
+    const target = video ? { season: video.season, episode: video.episode } : { season: season!, episode: episode! };
+    const link: Observable<unknown> = embedUrl
+      ? this.svc.save({ title: this.movie().title, movieId: this.movie().id, embedUrl, ...target })
+      : of(null);
+    // A finished episode with a new number is the next one in the same player.
+    const again = video?.watchedAt ? { watched: false } : {};
+    link
+      .pipe(switchMap((): Observable<unknown> => (moved ? this.svc.updateVideo(video.id, { season: season!, episode: episode!, ...again }) : of(null))))
+      .subscribe({ error: fail });
     this.editing.set(null);
   }
 

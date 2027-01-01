@@ -40,9 +40,11 @@ export function episodeAfter(m: Movie, v: MovieVideo, unwatchedOnly = false): Ep
 /** What to watch next, once the last played episode is finished. */
 export function nextEpisode(m: Movie): EpisodeRef | undefined {
   const current = m.videos[0];
-  if (!current?.watchedAt || current.position) return undefined;
+  if (current?.position) return undefined;
+  // In a series marked as watched: an episode saved later, or unmarked.
+  if (m.status === 'watched') return episodesOf(m).find((e) => e.video && !e.video.watchedAt);
+  if (!current?.watchedAt) return undefined;
   const next = episodeAfter(m, current, true);
-  // In a series marked as watched only a newly saved episode counts.
   return m.status === 'watching' || next?.video ? next : undefined;
 }
 

@@ -192,7 +192,10 @@ export class MovieMatchComponent implements AfterViewInit {
     this.start();
     this.request = numbers.pipe(switchMap(() => this.svc.merge(this.movie().id, target.id))).subscribe({
       next: () => this.finish(target.id),
-      error: (err) => this.fail(err, 'Nie udało się połączyć wpisów. Spróbuj ponownie.'),
+      error: (err) => {
+        this.fail(err, 'Nie udało się połączyć wpisów. Spróbuj ponownie.');
+        this.svc.load(); // Only the answer may have been lost.
+      },
     });
   }
 
