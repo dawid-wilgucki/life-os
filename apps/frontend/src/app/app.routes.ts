@@ -81,6 +81,11 @@ export const routes: Routes = [
           import('./features/movies/movies.component').then((m) => m.MoviesComponent),
       },
       {
+        path: 'movies/:id',
+        loadComponent: () =>
+          import('./features/movies/movie-page.component').then((m) => m.MoviePageComponent),
+      },
+      {
         path: 'books',
         loadComponent: () => import('./features/books/books.component').then((m) => m.BooksComponent),
       },
