@@ -1,7 +1,7 @@
 # Life.OS
 
 Personal life-management system for a single user. Tasks, calendar, a GTD
-inbox, investments, wardrobe, trips, home maintenance, habit tracking and
+inbox, investments, wardrobe, trips, home maintenance, habit tracking, films and
 Shelly smart-home devices (state, energy charts, Telegram alerts) —
 unified on Cloudflare's edge.
 
@@ -33,7 +33,7 @@ life-os/
 │       │   ├── shelly/  # Shelly: normalisation, rules, alerts, backfill
 │       │   ├── lib/     # google, supabase, jwt, telegram
 │       │   └── middleware/
-│       └── migrations/  # Supabase SQL (0001..0021)
+│       └── migrations/  # Supabase SQL (0001..0022)
 └── packages/
     └── shared-types/    # shared TypeScript interfaces (frontend + api)
 ```
@@ -215,6 +215,21 @@ https://<your-worker>.workers.dev/hooks/shelly/<SECRET>?id=<device-id>&ev=off&e=
 
 Configuration is one-off; afterwards the device calls the Worker directly.
 
+### Films (tab „Filmy”)
+
+Only titles, links and positions are stored, never the videos.
+
+- **Details:** with `TMDB_READ_TOKEN` set, a saved film gets its name, poster,
+  description and cast from TMDB after the user picks the title. TMDB allows
+  keeping this for 6 months, so the daily job refreshes or drops it. Their terms
+  also forbid using it with AI: do not pass film data to the chat.
+- **Resume:** a browser extension reads the time of the player in the iframe and
+  exchanges messages with the page (`player-link.ts`). Its script is in the
+  appendix of [`docs/plan-filmy-jellyfin.md`](docs/plan-filmy-jellyfin.md).
+  Without it the time can be typed in under the player.
+- **Adding:** the form takes a player link or `<iframe>` code; the extension opens
+  the same form through `/movies#add=…`.
+
 ---
 
 ## 7. Free-tier notes
@@ -245,8 +260,10 @@ GET    /api/investments/gold
 GET    /api/wardrobe · GET /api/wardrobe/photo/:name
 GET/POST /api/trips · POST /api/trips/import-email
 GET/POST /api/maintenance · PATCH /api/maintenance/:id
-GET/POST /api/movies · PATCH/DELETE /api/movies/:id
-GET    /api/movies/lookup?q=&year= · PUT/DELETE /api/movies/:id/match   (TMDB)
+GET/POST /api/movies · PATCH/DELETE /api/movies/:id · POST /api/movies/:id/merge
+PATCH  /api/movies/videos/:id · /api/movies/videos/:id/progress
+GET    /api/movies/lookup?q=&year= · PUT/DELETE /api/movies/:id/match
+GET    /api/movies/:id/seasons/:n   (these three from TMDB)
 GET/POST /api/books · PATCH/DELETE /api/books/:id
 GET    /api/books/:id/cover · /api/books/:id/file
 POST   /api/books/upload · /api/books/drive/connect · /api/books/drive/finish

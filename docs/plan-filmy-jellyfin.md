@@ -123,9 +123,9 @@ Każdy etap to osobny PR i działająca aplikacja.
 | 1 (wdrożony 31.12.2026) | Migracja 0021, nowe API zapisu, obecny wygląd bez zmian | stare filmy są, dodawanie działa z obu miejsc |
 | 2 (wdrożony 01.01.2027) | TMDB: wyszukiwanie, dopasowanie, odświeżanie, nota | nowy film ma plakat, opis i obsadę |
 | 3 (wdrożony 01.01.2027) | Start i strona filmu | działa na telefonie i komputerze, wstecz też |
-| 4 (wdrożony 2027-01-01; rozszerzenie czeka na etap 0) | Postęp: API, `player-link.ts`, rozszerzenie | zamknięcie karty i powrót wznawia film |
-| 5 (kod gotowy, czeka na wdrożenie) | Seriale: sezony, następny odcinek, łączenie wpisów | trzy odcinki tworzą jeden serial |
-| 6 | Usunięcie starych kolumn, README | nic ich nie czyta |
+| 4 (wdrożony 01.01.2027; rozszerzenie czeka na etap 0) | Postęp: API, `player-link.ts`, rozszerzenie | zamknięcie karty i powrót wznawia film |
+| 5 (wdrożony 01.01.2027) | Seriale: sezony, następny odcinek, łączenie wpisów | trzy odcinki tworzą jeden serial |
+| 6 (kod gotowy, czeka na uruchomienie `0022_drop_movie_links.sql`) | Usunięcie starych kolumn, README | nic ich nie czyta |
 
 Etap 0 można robić równolegle z 1, 2 i 3. **Jeśli się nie uda**, odpada automat z etapu 4, a zostaje ręczny zapis czasu. Reszta planu się nie zmienia.
 
