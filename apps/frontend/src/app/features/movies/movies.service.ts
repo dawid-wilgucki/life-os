@@ -1,14 +1,17 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { Observable, defer, finalize, firstValueFrom, timeout } from 'rxjs';
-import type { MatchMovieInput, Movie, SaveMovieInput, TmdbHit, UpdateMovieInput } from '@life-os/shared-types';
+import type { MatchMovieInput, Movie, SaveMovieInput, SaveProgressInput, TmdbHit, UpdateMovieInput } from '@life-os/shared-types';
 import { ApiService } from '../../core/api.service';
+import { AuthService } from '../../core/auth.service';
 import { ToastService } from '../../core/toast.service';
+import { environment } from '../../../environments/environment';
 
 const TIMEOUT_MS = 20_000;
 
 @Injectable({ providedIn: 'root' })
 export class MoviesService {
   private api = inject(ApiService);
+  private auth = inject(AuthService);
   private toast = inject(ToastService);
 
   readonly movies = signal<Movie[]>([]);
@@ -92,6 +95,28 @@ export class MoviesService {
     this.patch(id, input).subscribe({
       error: () => this.toast.error('Nie udało się zapisać zmiany.'),
     });
+  }
+
+  /**
+   * Plain fetch with keepalive, so the last position is saved also when the tab
+   * is being closed. Only then it cannot wait for the other changes.
+   */
+  async saveProgress(videoId: string, { position, duration }: SaveProgressInput, closing = false): Promise<void> {
+    const send = async (): Promise<Movie | null> => {
+      const res = await fetch(`${environment.apiBase}/api/movies/videos/${videoId}/progress`, {
+        method: 'PATCH',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.auth.token()}` },
+        body: JSON.stringify({ position, duration }),
+      });
+      if (!res.ok) throw new Error(`Saving the position failed: ${res.status}`);
+      return res.status === 204 ? null : res.json();
+    };
+    const apply = (movie: Movie | null) => movie && this.replace(movie);
+    if (closing) {
+      this.changes++;
+      apply(await send());
+    } else await firstValueFrom(this.change(defer(send), apply));
   }
 
   remove(id: string): void {

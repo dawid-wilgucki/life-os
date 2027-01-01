@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import type { MatchMovieInput, Movie, MovieStatus, MovieVideo, SaveMovieInput, UpdateMovieInput } from '@life-os/shared-types';
+import type { MatchMovieInput, Movie, MovieStatus, MovieVideo, SaveMovieInput, SaveProgressInput, UpdateMovieInput } from '@life-os/shared-types';
 import type { AppContext } from '../types';
 import { requireAuth } from '../middleware/auth';
 import { createSupabase } from '../lib/supabase';
@@ -25,6 +25,10 @@ const UNIQUE_VIOLATION = '23505';
 
 const COLUMNS = '*, movie_videos(*)';
 const EPISODE_LIMITS = [['season', 999], ['episode', 9999]] as const;
+// A video counts as started and as watched from these shares of its length.
+const STARTED = 0.05;
+const FINISHED = 0.9;
+const MAX_SECONDS = 24 * 3600;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -152,6 +156,16 @@ export function parseMatch(body: unknown): MatchMovieInput | { error: string } {
   return { tmdbType, tmdbId };
 }
 
+/** Seconds from the player have fractions; the database keeps whole ones. */
+export function parseProgress(body: unknown): SaveProgressInput | { error: string } {
+  if (!isRecord(body)) return { error: 'invalid_body' };
+  const [position, duration] = [body.position, body.duration].map((v) => (typeof v === 'number' ? Math.floor(v) : v));
+  if (!isInRange(position, MAX_SECONDS)) return { error: 'invalid_position' };
+  if (duration === undefined) return { position };
+  if (!isInRange(duration, MAX_SECONDS) || duration === 0) return { error: 'invalid_duration' };
+  return { position, duration };
+}
+
 // GET /api/movies — most recently touched first.
 moviesRouter.get('/', async (c) => {
   const { data, error } = await createSupabase(c.env)
@@ -232,6 +246,51 @@ moviesRouter.delete('/:id/match', async (c) => {
   return c.json(toMovie(data));
 });
 
+// PATCH /api/movies/videos/:videoId/progress — where the user stopped.
+moviesRouter.patch('/videos/:videoId/progress', async (c) => {
+  const videoId = c.req.param('videoId');
+  if (!UUID.test(videoId)) return c.json({ error: 'not_found' }, 404);
+  const input = parseProgress(await c.req.json().catch(() => null));
+  if ('error' in input) return c.json(input, 400);
+
+  const { position, duration } = input;
+  const share = duration ? position / duration : undefined;
+  // The opening, or a 0 s reading after an ad: keep what is saved.
+  if (share !== undefined && share < STARTED) return c.body(null, 204);
+  const finished = share !== undefined && share >= FINISHED;
+  const now = new Date().toISOString();
+
+  const db = createSupabase(c.env);
+  const saved = await db
+    .from('movie_videos')
+    .update({
+      position_seconds: finished ? 0 : position,
+      ...(duration && { duration_seconds: duration }),
+      last_played_at: now,
+      ...(finished && { watched_at: now }),
+    })
+    .eq('id', videoId)
+    .select('movie_id, season, episode, movies(tmdb_type, status)')
+    .maybeSingle();
+  if (saved.error) return c.json({ error: 'db_error', detail: saved.error.message }, 500);
+  if (!saved.data) return c.json({ error: 'not_found' }, 404);
+
+  const { movie_id: movieId, season, episode } = saved.data;
+  const film = saved.data.movies as unknown as { tmdb_type: string | null; status: MovieStatus };
+  const isEpisode = film.tmdb_type === 'tv' || season !== null || episode !== null;
+  // The end of one episode is not the end of the series.
+  const status: MovieStatus = finished && !isEpisode ? 'watched' : 'watching';
+  // "Watched" stays when the film is played again.
+  if (film.status !== status && film.status !== 'watched') {
+    const { error } = await db.from('movies').update({ status }).eq('id', movieId);
+    if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
+  }
+
+  const { data, error } = await db.from('movies').select(COLUMNS).eq('id', movieId).single();
+  if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
+  return c.json(toMovie(data));
+});
+
 // PATCH /api/movies/:id — season and episode belong to the current video.
 moviesRouter.patch('/:id', async (c) => {
   const input = parseUpdateMovie(await c.req.json().catch(() => null));
@@ -243,6 +302,10 @@ moviesRouter.patch('/:id', async (c) => {
   if (updated.error?.code === UNIQUE_VIOLATION) return c.json({ error: 'episode_exists' }, 409);
   if (updated.error) return c.json({ error: 'db_error', detail: updated.error.message }, 500);
   if (!updated.data) return c.json({ error: 'not_found' }, 404);
+  if (input.status === 'watched') {
+    const reset = await db.from('movie_videos').update({ position_seconds: 0 }).eq('movie_id', id).gt('position_seconds', 0);
+    if (reset.error) return c.json({ error: 'db_error', detail: reset.error.message }, 500);
+  }
 
   const { data, error } = await db.from('movies').select(COLUMNS).eq('id', id).single();
   if (error) return c.json({ error: 'db_error', detail: error.message }, 500);

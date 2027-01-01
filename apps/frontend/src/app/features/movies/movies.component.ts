@@ -7,7 +7,7 @@ import { ToastService } from '../../core/toast.service';
 import { PageBackgroundComponent } from '../../shared/page-background.component';
 import { parseFilmTitle } from './film-title';
 import { type MovieDraft, parseEmbed, readDraft, toHttps } from './movie-link';
-import { SORTS, type SortKey, episodeOf, genresOf, posterOf, sortMovies, tileOf, watchedPercent } from './movie-list';
+import { SORTS, type SortKey, episodeOf, genresOf, isStarted, posterOf, sortMovies, tileOf, watchedPercent } from './movie-list';
 import { MovieMatchComponent } from './movie-match.component';
 import { MoviesService } from './movies.service';
 import { TmdbNoticeComponent } from './tmdb-notice.component';
@@ -64,7 +64,7 @@ const EMPTY: MovieDraft = { title: '', pageUrl: '', embedUrl: '', posterUrl: '' 
           <ul class="row">
             @for (m of watching(); track m.id) {
               <li class="w-60 shrink-0 sm:w-72">
-                <a class="tile aspect-video" [routerLink]="[m.id]" [queryParams]="{ play: 1 }" [attr.aria-label]="'Oglądaj dalej: ' + m.title">
+                <a class="tile aspect-video" [routerLink]="[m.id]" [queryParams]="{ play: m.videos[0]?.id }" [attr.aria-label]="'Oglądaj dalej: ' + m.title">
                   🎬
                   @if (tile(m); as src) {
                     <img [src]="src" alt="" loading="lazy" referrerpolicy="no-referrer" (error)="hide($event)" />
@@ -221,7 +221,7 @@ export class MoviesComponent implements OnInit {
     const genre = this.genre();
     return sortMovies(this.inTab(this.tab()).filter((m) => !genre || m.details?.genres.includes(genre)), this.sort());
   });
-  watching = computed(() => sortMovies(this.svc.movies().filter((m) => m.status === 'watching'), 'recent'));
+  watching = computed(() => sortMovies(this.svc.movies().filter(isStarted), 'recent'));
   newest = computed(() => sortMovies(this.svc.movies(), 'added').slice(0, NEWEST));
 
   /** Films waiting for the "Which title is it?" window, the current one first. */
