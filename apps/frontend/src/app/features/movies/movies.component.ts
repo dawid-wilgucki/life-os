@@ -6,7 +6,10 @@ import { ActivatedRoute, Router } from '@angular/router';
 import type { Movie, MovieStatus } from '@life-os/shared-types';
 import { ToastService } from '../../core/toast.service';
 import { PageBackgroundComponent } from '../../shared/page-background.component';
+import { parseFilmTitle, tmdbImage } from './film-title';
+import { MovieDetailsComponent } from './movie-details.component';
 import { type MovieDraft, parseEmbed, readDraft, toHttps } from './movie-link';
+import { MovieMatchComponent } from './movie-match.component';
 import { MoviesService } from './movies.service';
 
 type Tab = MovieStatus | 'all';
@@ -16,7 +19,7 @@ const EMPTY: MovieDraft = { title: '', pageUrl: '', embedUrl: '', posterUrl: '' 
 @Component({
   selector: 'app-movies',
   standalone: true,
-  imports: [FormsModule, PageBackgroundComponent],
+  imports: [FormsModule, MovieDetailsComponent, MovieMatchComponent, PageBackgroundComponent],
   styleUrl: './movies.component.css',
   template: `
     <app-page-background theme="movies" />
@@ -73,6 +76,18 @@ const EMPTY: MovieDraft = { title: '', pageUrl: '', embedUrl: '', posterUrl: '' 
             Film się nie ładuje? Adres odtwarzacza mógł wygasnąć. Otwórz stronę filmu i zapisz go ponownie.
           </p>
         }
+
+        @if (m.details) {
+          <app-movie-details class="mt-6 block" [details]="m.details" />
+        }
+        <div class="mt-3 flex flex-wrap gap-2">
+          <button class="lo-btn-ghost" [disabled]="svc.unmatching()" (click)="toMatch.set([m.id])">
+            {{ m.details ? 'To nie ten tytuł? Popraw' : 'Znajdź opis i obsadę' }}
+          </button>
+          @if (m.details) {
+            <button class="lo-btn-ghost" [disabled]="svc.unmatching()" (click)="svc.unmatch(m.id)">Usuń opis</button>
+          }
+        </div>
       } @else {
         <!-- List -->
         <div class="mb-4 flex items-center justify-between">
@@ -120,6 +135,13 @@ const EMPTY: MovieDraft = { title: '', pageUrl: '', embedUrl: '', posterUrl: '' 
           }
         </div>
 
+        @if (undescribed().length && !svc.failed()) {
+          <p class="lo-card mb-4 flex flex-wrap items-center gap-3 px-4 py-2 text-sm text-slate-300">
+            <span class="flex-1">Bez opisu i obsady: {{ undescribed().length }}</span>
+            <button class="lo-btn-ghost" (click)="toMatch.set(undescribed())">Uzupełnij</button>
+          </p>
+        }
+
         @if (svc.failed()) {
           <div class="lo-card p-5 text-sm text-slate-300">
             Nie udało się wczytać filmów.
@@ -137,9 +159,9 @@ const EMPTY: MovieDraft = { title: '', pageUrl: '', embedUrl: '', posterUrl: '' 
                   >
                     <span class="art">
                       🎬
-                      @if (m.posterUrl) {
+                      @if (poster(m); as src) {
                         <img
-                          class="absolute inset-0 h-full w-full object-cover" [src]="m.posterUrl" alt=""
+                          class="absolute inset-0 h-full w-full object-cover" [src]="src" alt=""
                           loading="lazy" referrerpolicy="no-referrer" (error)="hide($event)"
                         />
                       }
@@ -176,7 +198,21 @@ const EMPTY: MovieDraft = { title: '', pageUrl: '', embedUrl: '', posterUrl: '' 
           </ul>
         }
       }
+
+      <!-- Required by the TMDB terms of use. -->
+      <footer class="mt-12 flex flex-wrap items-center gap-3 text-xs text-slate-500">
+        Źródło opisów i zdjęć:
+        <a href="https://www.themoviedb.org" target="_blank" rel="noopener noreferrer"><img src="icons/tmdb.svg" alt="TMDB" class="h-3" /></a>
+        <span lang="en">This product uses the TMDB API but is not endorsed or certified by TMDB.</span>
+      </footer>
     </div>
+
+    @if (matching(); as m) {
+      <app-movie-match
+        [movie]="m" [left]="toMatch().length"
+        (matched)="nextMatch()" (skipped)="nextMatch()" (closed)="toMatch.set([])"
+      />
+    }
   `,
 })
 export class MoviesComponent implements OnInit {
@@ -204,6 +240,11 @@ export class MoviesComponent implements OnInit {
     const url = this.playerUrl();
     return url ? this.sanitizer.bypassSecurityTrustResourceUrl(url) : null;
   });
+
+  /** Films waiting for the "Which title is it?" window, the current one first. */
+  toMatch = signal<string[]>([]);
+  matching = computed(() => this.svc.movies().find((m) => m.id === this.toMatch()[0]));
+  undescribed = computed(() => this.svc.movies().filter((m) => !m.details).map((m) => m.id));
 
   showForm = signal(false);
   saving = signal(false);
@@ -254,18 +295,28 @@ export class MoviesComponent implements OnInit {
 
     this.formError.set('');
     this.saving.set(true);
-    this.svc.save({ title, embedUrl, pageUrl, posterUrl }).subscribe({
+    const { season, episode } = parseFilmTitle(title);
+    this.svc.save({ title, embedUrl, pageUrl, posterUrl, season, episode }).subscribe({
       next: (m) => {
         this.saving.set(false);
         this.showForm.set(false);
         this.follow(m.status);
         this.toast.success('Zapisano film.');
+        if (!m.details) this.toMatch.set([m.id]);
       },
       error: () => {
         this.saving.set(false);
         this.formError.set('Nie udało się zapisać filmu. Spróbuj ponownie.');
       },
     });
+  }
+
+  nextMatch(): void {
+    this.toMatch.update((ids) => ids.slice(1));
+  }
+
+  poster(m: Movie): string | undefined {
+    return tmdbImage(m.details?.poster, 'w342') ?? m.posterUrl;
   }
 
   private inTab(tab: Tab): Movie[] {
