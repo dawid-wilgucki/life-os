@@ -12,6 +12,7 @@ export class MoviesService {
   readonly movies = signal<Movie[]>([]);
   readonly loading = signal(false);
   readonly failed = signal(false);
+  readonly loaded = signal(false);
   /** A new match has to wait, or the answer would clear it. */
   readonly unmatching = signal(false);
 
@@ -21,6 +22,7 @@ export class MoviesService {
     this.api.get<Movie[]>('/api/movies').subscribe({
       next: (m) => {
         this.movies.set(m);
+        this.loaded.set(true);
         this.loading.set(false);
       },
       error: () => {
