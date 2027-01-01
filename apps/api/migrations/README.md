@@ -37,4 +37,5 @@ psql "$SUPABASE_DB_URL" -f 0001_google_accounts.sql
   `save_movie_video`, `update_movie` and `merge_movies`. Run it **before**
   deploying the Worker that needs it. Idempotent until 0022.
 - `0022_drop_movie_links.sql` drops the old link columns that 0021 copied. It stops
-  by itself when a film has not been copied. Idempotent.
+  by itself when a film has not been copied. Idempotent. After it the Worker from
+  before 0021 no longer works, so roll back only to later versions.

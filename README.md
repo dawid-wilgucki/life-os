@@ -103,7 +103,7 @@ Non-secret vars (`FRONTEND_ORIGIN`) live in `apps/api/wrangler.toml`.
 
 ## 4. Database migrations
 
-Apply the SQL in `apps/api/migrations/` in order (0001 → 0021) via the Supabase
+Apply the SQL in `apps/api/migrations/` in order (0001 → 0022) via the Supabase
 SQL editor or CLI. See [`apps/api/migrations/README.md`](apps/api/migrations/README.md).
 RLS is enabled on every table with no policies, so only the Worker's
 service-role key can read/write.
