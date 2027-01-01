@@ -31,7 +31,7 @@ export function genresOf(movies: Movie[]): string[] {
 /** Percent watched of the current video; null when there is nothing to show. */
 export function watchedPercent(m: Movie): number | null {
   const { position = 0, duration } = m.videos?.[0] ?? {};
-  return position && duration ? Math.min(100, Math.round((100 * position) / duration)) : null;
+  return position && duration ? Math.min(100, Math.max(1, Math.round((100 * position) / duration))) : null;
 }
 
 export function posterOf(m: Movie): string | undefined {

@@ -30,6 +30,7 @@ it('lists every genre once', () => {
 it('counts how much of the film was watched', () => {
   const video = { id: 'v', position: 0 };
   expect(watchedPercent(film('a', { videos: [{ ...video, position: 1800, duration: 7200 }] }))).toBe(25);
+  expect(watchedPercent(film('a', { videos: [{ ...video, position: 5, duration: 7200 }] }))).toBe(1);
   expect(watchedPercent(film('a', { videos: [{ ...video, duration: 7200 }] }))).toBeNull();
   expect(watchedPercent(film('a', { videos: [{ ...video, position: 60 }] }))).toBeNull();
   expect(watchedPercent(film('a'))).toBeNull();

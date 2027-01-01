@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -182,7 +182,7 @@ const EMPTY: MovieDraft = { title: '', pageUrl: '', embedUrl: '', posterUrl: '' 
             <li class="spot bare">
               <div class="stand flex h-48 items-center justify-center text-slate-400">
                 <span class="light"></span>
-                {{ svc.loading() ? 'Wczytuję…' : 'Nic tu jeszcze nie ma.' }}
+                {{ svc.loading() ? 'Wczytuję…' : svc.movies().length ? 'Żaden film nie pasuje do filtrów.' : 'Nic tu jeszcze nie ma.' }}
               </div>
             </li>
           }
@@ -218,8 +218,7 @@ export class MoviesComponent implements OnInit {
   genre = signal('');
   genres = computed(() => genresOf(this.svc.movies()));
   visible = computed(() => {
-    // The chosen genre can disappear together with its last film.
-    const genre = this.genres().includes(this.genre()) ? this.genre() : '';
+    const genre = this.genre();
     return sortMovies(this.inTab(this.tab()).filter((m) => !genre || m.details?.genres.includes(genre)), this.sort());
   });
   watching = computed(() => sortMovies(this.svc.movies().filter((m) => m.status === 'watching'), 'recent'));
@@ -237,6 +236,8 @@ export class MoviesComponent implements OnInit {
   f: MovieDraft = { ...EMPTY };
 
   constructor() {
+    // The chosen genre can disappear together with its last film.
+    effect(() => this.genres().includes(this.genre()) || this.genre.set(''), { allowSignalWrites: true });
     this.route.fragment.pipe(takeUntilDestroyed()).subscribe((fragment) => {
       const draft = readDraft(fragment);
       if (!draft) return;

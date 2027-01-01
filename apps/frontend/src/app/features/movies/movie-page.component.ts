@@ -227,7 +227,7 @@ export class MoviePageComponent implements OnInit {
         [runtime >= 60 && `${Math.floor(runtime / 60)} godz.`, runtime % 60 && `${runtime % 60} min`].filter(Boolean).join(' '),
       // Season 0 holds the extras.
       seasons && `Sezony: ${seasons.filter((s) => s.number > 0).length}`,
-      rating && `★ ${rating.toLocaleString('pl-PL')}`,
+      rating !== undefined && `★ ${rating.toLocaleString('pl-PL')}`,
     ].filter(Boolean).join(' · ');
   });
 
@@ -238,7 +238,7 @@ export class MoviePageComponent implements OnInit {
       () => {
         const m = this.movie();
         if (!this.playing()) started = '';
-        else if (m && started !== m.id) {
+        else if (m && this.playerSrc() && started !== m.id) {
           started = m.id;
           window.scrollTo(0, 0);
           if (m.status === 'to_watch') this.svc.update(m.id, { status: 'watching' });

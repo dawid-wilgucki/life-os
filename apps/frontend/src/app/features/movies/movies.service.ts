@@ -1,8 +1,10 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { finalize, tap } from 'rxjs';
+import { Observable, defer, finalize, firstValueFrom, timeout } from 'rxjs';
 import type { MatchMovieInput, Movie, SaveMovieInput, TmdbHit, UpdateMovieInput } from '@life-os/shared-types';
 import { ApiService } from '../../core/api.service';
 import { ToastService } from '../../core/toast.service';
+
+const TIMEOUT_MS = 20_000;
 
 @Injectable({ providedIn: 'root' })
 export class MoviesService {
@@ -16,11 +18,33 @@ export class MoviesService {
   /** A new match has to wait, or the answer would clear it. */
   readonly unmatching = signal(false);
 
+  /** Counts the changes, so a list read before one is not shown after it. */
+  private changes = 0;
+  private queue: Promise<unknown> = Promise.resolve();
+
+  /** Changes go one at a time: an older answer must not replace a newer one. */
+  private change<T>(request: Observable<T>, apply: (result: T) => void): Observable<T> {
+    return defer(() => {
+      this.changes++;
+      const result = this.queue.then(async () => {
+        const value = await firstValueFrom(request.pipe(timeout(TIMEOUT_MS)));
+        this.changes++;
+        apply(value);
+        return value;
+      });
+      this.queue = result.catch(() => undefined);
+      return result;
+    });
+  }
+
   load(): void {
+    const changes = this.changes;
     this.loading.set(true);
     this.failed.set(false);
-    this.api.get<Movie[]>('/api/movies').subscribe({
+    this.api.get<Movie[]>('/api/movies').pipe(timeout(TIMEOUT_MS)).subscribe({
       next: (m) => {
+        // Something was saved in the meantime: this list may be without it.
+        if (changes !== this.changes) return void this.queue.then(() => this.load());
         this.movies.set(m);
         this.loaded.set(true);
         this.loading.set(false);
@@ -34,9 +58,9 @@ export class MoviesService {
 
   /** Adds a film, or refreshes it when the same page was saved before. */
   save(input: SaveMovieInput) {
-    return this.api
-      .post<Movie>('/api/movies', input)
-      .pipe(tap((m) => this.movies.update((all) => [m, ...all.filter((x) => x.id !== m.id)])));
+    return this.change(this.api.post<Movie>('/api/movies', input), (m) =>
+      this.movies.update((all) => [m, ...all.filter((x) => x.id !== m.id)]),
+    );
   }
 
   /** Titles in TMDB that fit the query. */
@@ -46,18 +70,14 @@ export class MoviesService {
 
   /** Takes the name, poster, description and cast from TMDB. */
   match(id: string, { tmdbType, tmdbId }: MatchMovieInput) {
-    return this.api.put<Movie>(`/api/movies/${id}/match`, { tmdbType, tmdbId }).pipe(tap((m) => this.replace(m)));
+    return this.change(this.api.put<Movie>(`/api/movies/${id}/match`, { tmdbType, tmdbId }), (m) => this.replace(m));
   }
 
   unmatch(id: string): void {
     this.unmatching.set(true);
-    this.api
-      .delete<Movie>(`/api/movies/${id}/match`)
+    this.change(this.api.delete<Movie>(`/api/movies/${id}/match`), (m) => this.replace(m))
       .pipe(finalize(() => this.unmatching.set(false)))
-      .subscribe({
-        next: (m) => this.replace(m),
-        error: () => this.toast.error('Nie udało się usunąć opisu.'),
-      });
+      .subscribe({ error: () => this.toast.error('Nie udało się usunąć opisu.') });
   }
 
   private replace(movie: Movie): void {
@@ -65,7 +85,7 @@ export class MoviesService {
   }
 
   patch(id: string, input: UpdateMovieInput) {
-    return this.api.patch<Movie>(`/api/movies/${id}`, input).pipe(tap((m) => this.replace(m)));
+    return this.change(this.api.patch<Movie>(`/api/movies/${id}`, input), (m) => this.replace(m));
   }
 
   update(id: string, input: UpdateMovieInput): void {
@@ -75,9 +95,8 @@ export class MoviesService {
   }
 
   remove(id: string): void {
-    this.api.delete(`/api/movies/${id}`).subscribe({
-      next: () => this.movies.update((all) => all.filter((x) => x.id !== id)),
-      error: () => this.toast.error('Nie udało się usunąć filmu.'),
-    });
+    this.change(this.api.delete(`/api/movies/${id}`), () =>
+      this.movies.update((all) => all.filter((x) => x.id !== id)),
+    ).subscribe({ error: () => this.toast.error('Nie udało się usunąć filmu.') });
   }
 }
