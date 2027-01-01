@@ -490,6 +490,14 @@ export interface MovieVideo {
   watchedAt?: IsoDateTime;
 }
 
+/** In seconds. With the duration, the start is skipped and the end means watched. */
+export interface SaveProgressInput {
+  position: number;
+  duration?: number;
+  /** When it was read, in ms since 1970. A save that arrives late loses to a newer one. */
+  at?: number;
+}
+
 /** Needs at least one of pageUrl / embedUrl. All URLs must be https. */
 export interface SaveMovieInput {
   title: string;

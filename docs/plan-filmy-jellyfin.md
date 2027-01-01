@@ -63,7 +63,7 @@ Gotowa migracja: [`apps/api/migrations/0021_movie_videos.sql`](../apps/api/migra
 | `DELETE /api/movies/:id/match` | usuwa złe dopasowanie |
 | `POST /api/movies/:id/merge` | `{ into }`, łączy wpisy |
 | `GET /api/movies/:id/seasons/:n` | odcinki z TMDB, `Cache-Control: private, max-age=86400`, bez zapisu w bazie |
-| `PATCH /api/movies/videos/:videoId/progress` | `{ position, duration }` albo `{ watched }` |
+| `PATCH /api/movies/videos/:videoId/progress` | `{ position, duration }` z odtwarzacza albo samo `{ position }` wpisane ręcznie |
 
 **TMDB**
 - Sekret `TMDB_READ_TOKEN` tylko w Workerze. Bez niego trasy zwracają `503 tmdb_not_configured`, a reszta działa.
@@ -82,7 +82,7 @@ Gotowa migracja: [`apps/api/migrations/0021_movie_videos.sql`](../apps/api/migra
 | Pozycja | Skutek |
 | --- | --- |
 | poniżej 5% | nic nie zapisujemy |
-| od 5% do 90% | zapis pozycji, status „W trakcie” |
+| od 5% do 90% | zapis pozycji, status „W trakcie”; film już obejrzany zostaje obejrzany |
 | od 90% | obejrzane, pozycja 0; film dostaje status „Obejrzane”, serial proponuje następny odcinek |
 
 Reguła 5% chroni też przed chwilowym odczytem 0 s po reklamie, który wyszedł w teście.
@@ -121,8 +121,8 @@ Każdy etap to osobny PR i działająca aplikacja.
 | 0 | Próba skryptu z załącznika na Twoim prawdziwym odtwarzaczu | film wraca do 10. minuty po odświeżeniu |
 | 1 (wdrożony 31.12.2026) | Migracja 0021, nowe API zapisu, obecny wygląd bez zmian | stare filmy są, dodawanie działa z obu miejsc |
 | 2 (wdrożony 01.01.2027) | TMDB: wyszukiwanie, dopasowanie, odświeżanie, nota | nowy film ma plakat, opis i obsadę |
-| 3 (kod gotowy, czeka na wdrożenie) | Start i strona filmu | działa na telefonie i komputerze, wstecz też |
-| 4 | Postęp: API, `player-link.ts`, rozszerzenie | zamknięcie karty i powrót wznawia film |
+| 3 (wdrożony 01.01.2027) | Start i strona filmu | działa na telefonie i komputerze, wstecz też |
+| 4 (kod gotowy; rozszerzenie czeka na etap 0) | Postęp: API, `player-link.ts`, rozszerzenie | zamknięcie karty i powrót wznawia film |
 | 5 | Seriale: sezony, następny odcinek, łączenie wpisów | trzy odcinki tworzą jeden serial |
 | 6 | Usunięcie starych kolumn, README | nic ich nie czyta |
 

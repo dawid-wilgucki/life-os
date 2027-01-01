@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import worker from '../src/index';
 import { signSession } from '../src/lib/jwt';
-import { parseSaveMovie, parseUpdateMovie } from '../src/routes/movies';
+import { parseProgress, parseSaveMovie, parseUpdateMovie } from '../src/routes/movies';
 import type { Env } from '../src/types';
 import { fakeKv } from './fake-kv';
 
@@ -159,4 +159,85 @@ it('validates updates', () => {
   expect(parseUpdateMovie({ season: 1.5 })).toEqual({ error: 'invalid_season' });
   expect(parseUpdateMovie({ episode: -1 })).toEqual({ error: 'invalid_episode' });
   expect(parseUpdateMovie({ id: 'x' })).toEqual({ error: 'nothing_to_update' });
+});
+
+it('checks the position', () => {
+  expect(parseProgress({ position: 61.9, duration: 7200.4 })).toEqual({ position: 61, duration: 7200 });
+  expect(parseProgress({ position: 0, at: 5 })).toEqual({ position: 0, at: 5 });
+  for (const body of [null, {}, { position: -1 }, { position: '5' }, { position: 90000 }, { position: 5, duration: 0 }, { position: 5, duration: null }, { position: 90, duration: 60 }, { position: 5, at: 'x' }]) {
+    expect(parseProgress(body)).toHaveProperty('error');
+  }
+});
+
+const progress = (body: unknown, id = MOVIE_ID) => api('PATCH', `/videos/${id}/progress`, body);
+/** Answers for one video; the film row is what the last read returns. */
+function playing(episode: number | null, film: { tmdb_type: string | null; status: string }) {
+  reply = (path) => Response.json(path.endsWith('/movie_videos') ? { movie_id: 'm1', season: null, episode, movies: film } : row);
+}
+
+it('keeps the saved position during the opening', async () => {
+  expect(await progress({ position: 100, duration: 7200 })).toEqual({ status: 204, body: null });
+  expect(requests).toEqual([]);
+});
+
+it('saves the position and marks the film as being watched', async () => {
+  playing(null, { tmdb_type: 'movie', status: 'to_watch' });
+  expect(await progress({ position: 3600.7, duration: 7200 })).toEqual({ status: 200, body: movie });
+  expect(requests[0]).toMatchObject({ method: 'PATCH', path: '/rest/v1/movie_videos', body: { position_seconds: 3600, duration_seconds: 7200 } });
+  expect(requests[0].body).not.toHaveProperty('watched_at');
+  expect(requests[1].body).toEqual({ status: 'watching' });
+  expect(requests[1].query).toContain('status=eq.to_watch'); // not when it was marked as watched meanwhile
+});
+
+it('lets a newer save win over one that arrives late', async () => {
+  const at = Date.parse('2026-12-31T20:00:00Z');
+  reply = (_, method) => Response.json(method === 'PATCH' ? [] : [{ id: MOVIE_ID }]);
+  expect(await progress({ position: 3600, duration: 7200, at })).toEqual({ status: 204, body: null });
+  expect(requests[0].query).toContain('last_played_at=is.null');
+  expect(requests[1].query).toContain('last_played_at=lt.2026-12-31T20:00:00.000Z');
+  expect(requests[0].body).toMatchObject({ last_played_at: '2026-12-31T20:00:00.000Z' });
+  requests = [];
+  await progress({ position: 3600, at: Date.now() + 9e6 }); // a clock that is ahead
+  expect(Date.parse((requests[0].body as { last_played_at: string }).last_played_at)).toBeLessThanOrEqual(Date.now());
+});
+
+it('saves a time typed in by hand, also zero', async () => {
+  playing(null, { tmdb_type: 'movie', status: 'watching' });
+  await progress({ position: 0 });
+  expect(requests[0].body).toEqual({ position_seconds: 0, last_played_at: expect.any(String) });
+  expect(requests.filter((r) => r.method === 'PATCH')).toHaveLength(1);
+});
+
+it('marks a film as watched near its end, but not a whole series', async () => {
+  const end = { position: 6500, duration: 7200 };
+  playing(null, { tmdb_type: 'movie', status: 'watching' });
+  await progress(end);
+  expect(requests[0].body).toMatchObject({ position_seconds: 0, watched_at: expect.any(String) });
+  expect(requests[1].body).toEqual({ status: 'watched' });
+
+  for (const [episode, type] of [[3, null], [null, 'tv']] as const) {
+    requests = [];
+    playing(episode, { tmdb_type: type, status: 'watching' });
+    await progress(end);
+    expect(requests.filter((r) => r.path.endsWith('/movies') && r.method === 'PATCH')).toEqual([]);
+  }
+});
+
+it('keeps "watched" when the film is played again', async () => {
+  playing(null, { tmdb_type: 'movie', status: 'watched' });
+  await progress({ position: 3600, duration: 7200 });
+  expect(requests.map((r) => r.method)).toEqual(['PATCH', 'GET']);
+});
+
+it('reports an unknown video', async () => {
+  reply = () => Response.json([]);
+  expect((await progress({ position: 5 })).status).toBe(404);
+  expect((await progress({ position: 5 }, 'x')).status).toBe(404);
+});
+
+it('forgets the position of a film marked as watched', async () => {
+  reply = (path) => Response.json(path.includes('/rpc/') ? true : row);
+  await api('PATCH', '/m1', { status: 'watched' });
+  expect(requests[1]).toMatchObject({ method: 'PATCH', path: '/rest/v1/movie_videos', body: { position_seconds: 0 } });
+  expect(requests[1].query).toContain('movie_id=eq.m1');
 });

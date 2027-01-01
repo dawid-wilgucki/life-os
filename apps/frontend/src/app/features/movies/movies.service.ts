@@ -1,14 +1,17 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { Observable, defer, finalize, firstValueFrom, timeout } from 'rxjs';
-import type { MatchMovieInput, Movie, SaveMovieInput, TmdbHit, UpdateMovieInput } from '@life-os/shared-types';
+import type { MatchMovieInput, Movie, SaveMovieInput, SaveProgressInput, TmdbHit, UpdateMovieInput } from '@life-os/shared-types';
 import { ApiService } from '../../core/api.service';
+import { AuthService } from '../../core/auth.service';
 import { ToastService } from '../../core/toast.service';
+import { environment } from '../../../environments/environment';
 
 const TIMEOUT_MS = 20_000;
 
 @Injectable({ providedIn: 'root' })
 export class MoviesService {
   private api = inject(ApiService);
+  private auth = inject(AuthService);
   private toast = inject(ToastService);
 
   readonly movies = signal<Movie[]>([]);
@@ -92,6 +95,31 @@ export class MoviesService {
     this.patch(id, input).subscribe({
       error: () => this.toast.error('Nie udało się zapisać zmiany.'),
     });
+  }
+
+  /**
+   * Saves where the user stopped. A tab that is being closed cannot wait for the
+   * other changes and needs a plain fetch with keepalive; the time in the request
+   * keeps an older position from winning.
+   */
+  async saveProgress(videoId: string, { position, duration }: SaveProgressInput, closing = false): Promise<void> {
+    const path = `/api/movies/videos/${videoId}/progress`;
+    const body: SaveProgressInput = { position, duration, at: Date.now() };
+    const apply = (movie: Movie | null) => movie && this.replace(movie);
+    if (!closing) {
+      await firstValueFrom(this.change(this.api.patch<Movie | null>(path, body), apply));
+      return;
+    }
+    this.changes++;
+    const res = await fetch(environment.apiBase + path, {
+      method: 'PATCH',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.auth.token()}` },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`Saving the position failed: ${res.status}`);
+    this.changes++;
+    if (res.status !== 204) apply(await res.json());
   }
 
   remove(id: string): void {

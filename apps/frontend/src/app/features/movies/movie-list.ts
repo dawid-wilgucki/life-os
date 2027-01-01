@@ -11,8 +11,18 @@ export const SORTS: { key: SortKey; label: string }[] = [
   { key: 'rating', label: 'Ocena' },
 ];
 
+/** Watching does not change updatedAt. */
+function touchedAt(m: Movie): number {
+  return Math.max(Date.parse(m.updatedAt), Date.parse(m.videos[0]?.lastPlayedAt ?? '') || 0);
+}
+
+/** Also a watched film that is being played again. */
+export function isStarted(m: Movie): boolean {
+  return m.status === 'watching' || !!m.videos[0]?.position;
+}
+
 const COMPARE: Record<SortKey, (a: Movie, b: Movie) => number> = {
-  recent: (a, b) => b.updatedAt.localeCompare(a.updatedAt),
+  recent: (a, b) => touchedAt(b) - touchedAt(a),
   added: (a, b) => b.createdAt.localeCompare(a.createdAt),
   title: (a, b) => a.title.localeCompare(b.title, 'pl', { numeric: true }),
   // Films without the value go last.
@@ -30,7 +40,7 @@ export function genresOf(movies: Movie[]): string[] {
 
 /** Percent watched of the current video; null when there is nothing to show. */
 export function watchedPercent(m: Movie): number | null {
-  const { position = 0, duration } = m.videos?.[0] ?? {};
+  const { position = 0, duration = (m.details?.runtime ?? 0) * 60 } = m.videos?.[0] ?? {};
   return position && duration ? Math.min(100, Math.max(1, Math.round((100 * position) / duration))) : null;
 }
 

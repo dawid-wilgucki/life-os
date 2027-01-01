@@ -1,5 +1,4 @@
 import { Component, OnInit, computed, effect, inject, input, signal } from '@angular/core';
-import { DomSanitizer } from '@angular/platform-browser';
 import { Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import type { Movie, MovieStatus } from '@life-os/shared-types';
@@ -9,21 +8,17 @@ import { tmdbImage } from './film-title';
 import { toHttps } from './movie-link';
 import { episodeOf, posterOf } from './movie-list';
 import { MovieMatchComponent } from './movie-match.component';
+import { MoviePlayerComponent } from './movie-player.component';
 import { MoviesService } from './movies.service';
+import { formatTime } from './player-link';
 import { TmdbNoticeComponent } from './tmdb-notice.component';
 
-/** One film: the player (with ?play=1), the description and the cast. */
+/** One film: the player (with ?play=), the description and the cast. */
 @Component({
   selector: 'app-movie-page',
   standalone: true,
-  imports: [FormsModule, MovieMatchComponent, PageBackgroundComponent, RouterLink, TmdbNoticeComponent],
+  imports: [FormsModule, MovieMatchComponent, MoviePlayerComponent, PageBackgroundComponent, RouterLink, TmdbNoticeComponent],
   styles: `
-    /* The screen lights up the room a little. */
-    .screen {
-      box-shadow:
-        0 30px 60px -20px rgba(0, 0, 0, 0.9),
-        0 0 90px -10px rgba(139, 92, 246, 0.4);
-    }
     .backdrop {
       mask-image: linear-gradient(#000 30%, transparent);
     }
@@ -47,34 +42,14 @@ import { TmdbNoticeComponent } from './tmdb-notice.component';
         </div>
 
         @if (playing()) {
-          @if (playerSrc(); as src) {
-            <iframe
-              class="screen aspect-video w-full rounded-lg bg-black"
-              [src]="src"
-              [title]="m.title"
-              allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-              allowfullscreen
-              referrerpolicy="no-referrer"
-            ></iframe>
-          } @else {
-            <p class="lo-card p-5 text-sm text-slate-300">
-              Ten film nie ma zapisanego odtwarzacza. Obejrzysz go na stronie filmu.
-            </p>
-          }
-          <div class="mt-4 flex flex-wrap items-center gap-3">
-            <span class="flex-1"></span>
-            @if (m.pageUrl) {
-              <a class="lo-btn-ghost" [href]="m.pageUrl" target="_blank" rel="noopener noreferrer">Otwórz stronę filmu ↗</a>
+          <app-movie-player #player [movie]="m" [video]="playing()!" [fromStart]="from() === '0'">
+            @if (playing()!.pageUrl; as page) {
+              <a class="lo-btn-ghost" [href]="page" target="_blank" rel="noopener noreferrer">Otwórz stronę filmu ↗</a>
             }
             @if (m.status !== 'watched') {
-              <button class="lo-btn" (click)="markWatched(m)">✓ Obejrzane</button>
+              <button class="lo-btn" (click)="player.stop(); markWatched(m)">✓ Obejrzane</button>
             }
-          </div>
-          @if (m.pageUrl && playerSrc()) {
-            <p class="mt-3 text-xs text-slate-500">
-              Film się nie ładuje? Adres odtwarzacza mógł wygasnąć. Otwórz stronę filmu i zapisz go ponownie.
-            </p>
-          }
+          </app-movie-player>
         } @else {
           <section class="flex flex-col gap-6 pt-4 sm:flex-row sm:pt-36">
             <span class="relative flex aspect-[2/3] w-32 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-800 text-5xl shadow-2xl sm:w-56 sm:self-start">
@@ -95,7 +70,14 @@ import { TmdbNoticeComponent } from './tmdb-notice.component';
               }
 
               <div class="mt-5 flex flex-wrap items-center gap-2">
-                <a class="lo-btn px-6" [routerLink]="[]" [queryParams]="{ play: 1 }">▶ {{ m.status === 'watching' ? 'Oglądaj dalej' : 'Odtwórz' }}</a>
+                @if (m.videos[0]; as v) {
+                  <a class="lo-btn px-6" [routerLink]="[]" [queryParams]="{ play: v.id }">
+                    ▶ {{ v.position ? 'Wznów od ' + time(v.position) : m.status === 'watching' ? 'Oglądaj dalej' : 'Odtwórz' }}
+                  </a>
+                  @if (v.position) {
+                    <a class="lo-btn-ghost" [routerLink]="[]" [queryParams]="{ play: v.id, from: 0 }">Od początku</a>
+                  }
+                }
                 @if (m.status === 'watched') {
                   <button class="lo-btn-ghost" (click)="svc.update(m.id, { status: 'to_watch' })">Cofnij „Obejrzane”</button>
                 } @else {
@@ -191,24 +173,17 @@ import { TmdbNoticeComponent } from './tmdb-notice.component';
 export class MoviePageComponent implements OnInit {
   svc = inject(MoviesService);
   private router = inject(Router);
-  private sanitizer = inject(DomSanitizer);
   private toast = inject(ToastService);
 
-  /** From the address: /movies/:id?play=1 */
+  /** From the address: /movies/:id?play=<video id>&from=0 */
   id = input.required<string>();
   play = input<string>();
+  from = input<string>();
 
   movie = computed(() => this.svc.movies().find((m) => m.id === this.id()));
-  playing = computed(() => this.play() === '1');
+  playing = computed(() => this.movie()?.videos.find((v) => v.id === this.play()));
+  readonly time = formatTime;
   matching = signal(false);
-
-  // Goes through a plain string first: saving an episode replaces the movie
-  // object, and a new SafeResourceUrl would reload the player mid-film.
-  private playerUrl = computed(() => toHttps(this.movie()?.embedUrl ?? ''));
-  playerSrc = computed(() => {
-    const url = this.playerUrl();
-    return url ? this.sanitizer.bypassSecurityTrustResourceUrl(url) : null;
-  });
 
   poster = computed(() => posterOf(this.movie()!));
   backdrop = computed(() => tmdbImage(this.movie()?.details?.backdrop, 'w1280'));
@@ -238,7 +213,7 @@ export class MoviePageComponent implements OnInit {
       () => {
         const m = this.movie();
         if (!this.playing()) started = '';
-        else if (m && this.playerSrc() && started !== m.id) {
+        else if (m && toHttps(this.playing()?.embedUrl ?? '') && started !== m.id) {
           started = m.id;
           window.scrollTo(0, 0);
           if (m.status === 'to_watch') this.svc.update(m.id, { status: 'watching' });

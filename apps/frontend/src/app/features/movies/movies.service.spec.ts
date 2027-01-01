@@ -4,6 +4,7 @@ import type { Movie } from '@life-os/shared-types';
 import { Subject } from 'rxjs';
 import { expect, it } from 'vitest';
 import { ApiService } from '../../core/api.service';
+import { AuthService } from '../../core/auth.service';
 import { ToastService } from '../../core/toast.service';
 import { MoviesService } from './movies.service';
 
@@ -21,7 +22,11 @@ function setup() {
     });
   };
   const api = { get: request('GET'), post: request('POST'), patch: request('PATCH'), delete: request('DELETE') };
-  const injector = Injector.create({ providers: [{ provide: ApiService, useValue: api }, { provide: ToastService, useValue: { error() {} } }] });
+  const injector = Injector.create({ providers: [
+      { provide: ApiService, useValue: api },
+      { provide: AuthService, useValue: { token: () => 'jwt' } },
+      { provide: ToastService, useValue: { error() {} } },
+    ] });
   const answer = async (i: number, value: unknown) => {
     sent[i].answer.next(value);
     sent[i].answer.complete();
