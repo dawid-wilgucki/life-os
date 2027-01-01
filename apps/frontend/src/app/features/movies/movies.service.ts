@@ -1,5 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { tap } from 'rxjs';
+import { finalize, tap } from 'rxjs';
 import type { MatchMovieInput, Movie, SaveMovieInput, TmdbHit, UpdateMovieInput } from '@life-os/shared-types';
 import { ApiService } from '../../core/api.service';
 import { ToastService } from '../../core/toast.service';
@@ -12,6 +12,8 @@ export class MoviesService {
   readonly movies = signal<Movie[]>([]);
   readonly loading = signal(false);
   readonly failed = signal(false);
+  /** A new match has to wait, or the answer would clear it. */
+  readonly unmatching = signal(false);
 
   load(): void {
     this.loading.set(true);
@@ -46,19 +48,26 @@ export class MoviesService {
   }
 
   unmatch(id: string): void {
-    this.api.delete<Movie>(`/api/movies/${id}/match`).subscribe({
-      next: (m) => this.replace(m),
-      error: () => this.toast.error('Nie udało się usunąć opisu.'),
-    });
+    this.unmatching.set(true);
+    this.api
+      .delete<Movie>(`/api/movies/${id}/match`)
+      .pipe(finalize(() => this.unmatching.set(false)))
+      .subscribe({
+        next: (m) => this.replace(m),
+        error: () => this.toast.error('Nie udało się usunąć opisu.'),
+      });
   }
 
   private replace(movie: Movie): void {
     this.movies.update((all) => all.map((x) => (x.id === movie.id ? movie : x)));
   }
 
+  patch(id: string, input: UpdateMovieInput) {
+    return this.api.patch<Movie>(`/api/movies/${id}`, input).pipe(tap((m) => this.replace(m)));
+  }
+
   update(id: string, input: UpdateMovieInput): void {
-    this.api.patch<Movie>(`/api/movies/${id}`, input).subscribe({
-      next: (m) => this.replace(m),
+    this.patch(id, input).subscribe({
       error: () => this.toast.error('Nie udało się zapisać zmiany.'),
     });
   }

@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { AfterViewInit, Component, ElementRef, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { Movie, TmdbHit } from '@life-os/shared-types';
-import { Subscription } from 'rxjs';
+import { Observable, Subscription, of, switchMap } from 'rxjs';
 import { parseFilmTitle, tmdbImage } from './film-title';
 import { MoviesService } from './movies.service';
 
@@ -130,13 +130,12 @@ export class MovieMatchComponent implements AfterViewInit {
     const movie = this.movie();
     const { season, episode } = parseFilmTitle(movie.title);
     this.start();
-    this.request = this.svc.match(movie.id, hit).subscribe({
+    // The name of the series replaces "… S01E02", so save the numbers first.
+    const isNew = hit.tmdbType === 'tv' && season !== undefined && movie.season === undefined && movie.episode === undefined;
+    const numbers: Observable<Movie | null> = isNew ? this.svc.patch(movie.id, { season, episode }) : of(null);
+    this.request = numbers.pipe(switchMap(() => this.svc.match(movie.id, hit))).subscribe({
       next: () => {
         this.busy.set(false);
-        // The name of the series replaces "… S01E02", so keep the numbers.
-        if (hit.tmdbType === 'tv' && season !== undefined && movie.season === undefined && movie.episode === undefined) {
-          this.svc.update(movie.id, { season, episode });
-        }
         this.matched.emit();
       },
       error: (err) =>

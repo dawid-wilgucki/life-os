@@ -8,7 +8,10 @@ import { TmdbError, fetchDetails, searchTmdb } from '../lib/tmdb';
 export const moviesRouter = new Hono<AppContext>();
 moviesRouter.use('*', requireAuth);
 moviesRouter.onError((err, c) => {
-  if (err instanceof TmdbError) return c.json({ error: err.code }, err.status);
+  if (err instanceof TmdbError) {
+    console.warn(`movies: ${c.req.method} ${c.req.path} failed: ${err.code}`);
+    return c.json({ error: err.code }, err.status);
+  }
   console.error('movies error', err);
   return c.json({ error: 'internal_error' }, 500);
 });

@@ -81,11 +81,11 @@ const EMPTY: MovieDraft = { title: '', pageUrl: '', embedUrl: '', posterUrl: '' 
           <app-movie-details class="mt-6 block" [details]="m.details" />
         }
         <div class="mt-3 flex flex-wrap gap-2">
-          <button class="lo-btn-ghost" (click)="toMatch.set([m.id])">
-            {{ m.tmdbId ? 'To nie ten tytuł? Popraw' : 'Znajdź opis i obsadę' }}
+          <button class="lo-btn-ghost" [disabled]="svc.unmatching()" (click)="toMatch.set([m.id])">
+            {{ m.details ? 'To nie ten tytuł? Popraw' : 'Znajdź opis i obsadę' }}
           </button>
-          @if (m.tmdbId) {
-            <button class="lo-btn-ghost" (click)="svc.unmatch(m.id)">Usuń opis</button>
+          @if (m.details) {
+            <button class="lo-btn-ghost" [disabled]="svc.unmatching()" (click)="svc.unmatch(m.id)">Usuń opis</button>
           }
         </div>
       } @else {
@@ -244,7 +244,7 @@ export class MoviesComponent implements OnInit {
   /** Films waiting for the "Which title is it?" window, the current one first. */
   toMatch = signal<string[]>([]);
   matching = computed(() => this.svc.movies().find((m) => m.id === this.toMatch()[0]));
-  undescribed = computed(() => this.svc.movies().filter((m) => !m.tmdbId).map((m) => m.id));
+  undescribed = computed(() => this.svc.movies().filter((m) => !m.details).map((m) => m.id));
 
   showForm = signal(false);
   saving = signal(false);
@@ -302,7 +302,7 @@ export class MoviesComponent implements OnInit {
         this.showForm.set(false);
         this.follow(m.status);
         this.toast.success('Zapisano film.');
-        if (!m.tmdbId) this.toMatch.set([m.id]);
+        if (!m.details) this.toMatch.set([m.id]);
       },
       error: () => {
         this.saving.set(false);

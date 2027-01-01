@@ -139,12 +139,23 @@ it('refreshes old details, one failure does not stop the rest, and drops what is
     return method === 'GET' ? Response.json([{ id: 'a', tmdb_type: 'movie', tmdb_id: 1 }, { id: 'b', tmdb_type: 'movie', tmdb_id: 550 }]) : new Response(null, { status: 204 });
   };
   await refreshMovieDetails(env);
+  const daysAgo = (r: { url: URL }) => (Date.now() - Date.parse(r.url.searchParams.get('details_fetched_at')!.replace('lt.', ''))) / 86_400_000;
+  expect(daysAgo(requests[0])).toBeCloseTo(150, 1); // fresh films are left alone
+  expect(requests[0].url.searchParams.getAll('details')).toEqual(['not.is.null']);
   const changes = requests.filter((r) => r.method === 'PATCH');
   expect(changes).toHaveLength(2);
-  expect(changes[0].url.search).toContain('id=eq.b');
+  expect(Object.fromEntries(changes[0].url.searchParams)).toMatchObject({ id: 'eq.b', tmdb_type: 'eq.movie', tmdb_id: 'eq.550' });
   expect(changes[0].body).toMatchObject({ details: { year: 1999 }, details_fetched_at: expect.any(String) });
   expect(changes[0].body).not.toHaveProperty('title'); // that would move the film up the list
   expect(changes[1].body).toEqual({ details: null });
-  const limit = Date.parse(/details_fetched_at=lt\.([^&]+)/.exec(decodeURIComponent(changes[1].url.search))![1]);
-  expect((Date.now() - limit) / 86_400_000).toBeCloseTo(180, 1);
+  expect(daysAgo(changes[1])).toBeCloseTo(180, 1);
+});
+
+it('drops the details of a title that TMDB has removed', async () => {
+  reply = (url, method) => {
+    if (isTmdb(url)) return new Response('{}', { status: 404 });
+    return method === 'GET' ? Response.json([{ id: 'a', tmdb_type: 'tv', tmdb_id: 1 }]) : new Response(null, { status: 204 });
+  };
+  await refreshMovieDetails(env);
+  expect(requests.find((r) => r.method === 'PATCH')!.body).toMatchObject({ details: null });
 });
