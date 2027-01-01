@@ -433,11 +433,47 @@ export interface Movie {
   /** Where the user stopped in a series. */
   season?: number;
   episode?: number;
+  /** The title in TMDB that this film was matched with. */
+  tmdbType?: TmdbType;
+  tmdbId?: number;
+  details?: MovieDetails;
   /** All saved players. The links and the episode above come from the first one. */
   videos: MovieVideo[];
   createdAt: IsoDateTime;
   updatedAt: IsoDateTime;
 }
+
+export type TmdbType = 'movie' | 'tv';
+
+/** Film details from TMDB. Images are paths; see tmdbImage in the frontend. */
+export interface MovieDetails {
+  originalTitle?: string;
+  year?: number;
+  /** Minutes; for a series, of one episode. */
+  runtime?: number;
+  overview?: string;
+  genres: string[];
+  /** 0 to 10. */
+  rating?: number;
+  /** For a series, its creators. */
+  directors: string[];
+  cast: { name: string; character?: string; photo?: string }[];
+  poster?: string;
+  backdrop?: string;
+  seasons?: { number: number; name: string; episodes: number }[];
+}
+
+/** A search result to choose from. */
+export interface TmdbHit {
+  tmdbType: TmdbType;
+  tmdbId: number;
+  title: string;
+  originalTitle?: string;
+  year?: number;
+  poster?: string;
+}
+
+export type MatchMovieInput = Pick<TmdbHit, 'tmdbType' | 'tmdbId'>;
 
 /** The player of a film (no season and episode) or of one episode. */
 export interface MovieVideo {

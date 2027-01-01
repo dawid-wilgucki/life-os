@@ -27,6 +27,7 @@ binding = "AI"
 # running, so keep this list short: add an hour to an existing trigger instead.
 #   0 6-8     -> 06 UTC maintenance reminders, 06/07 UTC job-search fetch (08:00 Warsaw,
 #                DST-aware), 08 UTC subscription reminders
+#                and the refresh of film details
 #   */15      -> Shelly devices (snapshot, alerts, cloud-history backfill)
 # Secrets not listed here are set via `wrangler secret put` and locally in .dev.vars.
 # GEMINI_API_KEY — Google AI Studio key (https://aistudio.google.com/app/apikey)
@@ -38,6 +39,7 @@ binding = "AI"
 # Optional secret: ALLOWED_EMAILS (comma-separated; who may sign in besides the accounts
 #   already in google_accounts. Private, never commit it).
 # Optional secret: TWELVE_DATA_API_KEY (personal/internal-use market data).
+# Optional secret: TMDB_READ_TOKEN (film details; the long "API Read Access Token").
 # Optional secrets: MYFUND_API_KEY (read-only access to portfolio values) and
 #   MYFUND_PORTFOLIOS (JSON array of portfolio names; private, never commit them).
 # Optional secrets: CAMERA_BASE_URL and CAMERA_BRIDGE_SECRET (camera page; the bridge runs

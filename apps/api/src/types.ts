@@ -38,6 +38,8 @@ export interface Env {
   SHELLY_WEBHOOK_SECRET?: string;
   /** Twelve Data personal/internal-use API key. Keep it in Worker secrets only. */
   TWELVE_DATA_API_KEY?: string;
+  /** TMDB "API Read Access Token" for film details. Keep it in Worker secrets only. */
+  TMDB_READ_TOKEN?: string;
   /** myfund.pl read-only API key. Keep it in Worker secrets only. */
   MYFUND_API_KEY?: string;
   /** myfund portfolio names as a JSON array. Private, so they stay out of this public repository. */

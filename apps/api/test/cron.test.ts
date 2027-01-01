@@ -8,10 +8,10 @@ describe('jobsFor', () => {
   it('fetches job offers at 08:00 Warsaw in winter and in summer, once a day', () => {
     expect(jobsFor(DAILY_CRON, at('2026-12-24T06:00:00Z'))).toEqual(['maintenance']);
     expect(jobsFor(DAILY_CRON, at('2026-12-24T07:00:00Z'))).toEqual(['job-search']);
-    expect(jobsFor(DAILY_CRON, at('2026-12-24T08:00:00Z'))).toEqual(['subscriptions']);
+    expect(jobsFor(DAILY_CRON, at('2026-12-24T08:00:00Z'))).toEqual(['subscriptions', 'movies']);
     expect(jobsFor(DAILY_CRON, at('2026-07-01T06:00:00Z'))).toEqual(['maintenance', 'job-search']);
     expect(jobsFor(DAILY_CRON, at('2026-07-01T07:00:00Z'))).toEqual([]);
-    expect(jobsFor(DAILY_CRON, at('2026-07-01T08:00:00Z'))).toEqual(['subscriptions']);
+    expect(jobsFor(DAILY_CRON, at('2026-07-01T08:00:00Z'))).toEqual(['subscriptions', 'movies']);
   });
 
   it('runs only Shelly on the quarter-hour trigger, also at 06:00', () => {

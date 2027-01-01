@@ -80,6 +80,7 @@ cp apps/api/.dev.vars.example apps/api/.dev.vars
 | `SHELLY_SERVER_URI`         | server shown next to the key, e.g. `https://shelly-270-eu.shelly.cloud` |
 | `SHELLY_WEBHOOK_SECRET`     | optional, random string; enables `/hooks/shelly/<secret>`  |
 | `TWELVE_DATA_API_KEY`       | optional personal/internal market data; Yahoo Finance fallback remains available |
+| `TMDB_READ_TOKEN`           | optional; film details. TMDB → Settings → API → *API Read Access Token* (the long one) |
 | `MYFUND_API_KEY`            | optional myfund read-only key; Worker only, never exposed to the SPA |
 | `MYFUND_PORTFOLIOS`         | portfolio names exactly as in myfund, as a JSON array: `["Portfolio A","Portfolio B"]` |
 | `CAMERA_BASE_URL`           | optional; camera bridge address inside your Tailscale network |
@@ -261,6 +262,7 @@ GET    /api/wardrobe · GET /api/wardrobe/photo/:name
 GET/POST /api/trips · POST /api/trips/import-email
 GET/POST /api/maintenance · PATCH /api/maintenance/:id
 GET/POST /api/movies · PATCH/DELETE /api/movies/:id
+GET    /api/movies/lookup?q=&year= · PUT/DELETE /api/movies/:id/match   (TMDB)
 GET/POST /api/books · PATCH/DELETE /api/books/:id
 GET    /api/books/:id/cover · /api/books/:id/file
 POST   /api/books/upload · /api/books/drive/connect · /api/books/drive/finish
