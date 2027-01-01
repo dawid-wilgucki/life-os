@@ -1,9 +1,13 @@
 import { Hono } from 'hono';
-import type { MatchMovieInput, Movie, MovieStatus, MovieVideo, SaveMovieInput, SaveProgressInput, UpdateMovieInput } from '@life-os/shared-types';
+import type {
+  MatchMovieInput, Movie, MovieStatus, MovieVideo, SaveMovieInput, SaveProgressInput, UpdateMovieInput, UpdateVideoInput,
+} from '@life-os/shared-types';
+import type { Context } from 'hono';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AppContext } from '../types';
 import { requireAuth } from '../middleware/auth';
 import { createSupabase } from '../lib/supabase';
-import { TmdbError, fetchDetails, searchTmdb } from '../lib/tmdb';
+import { TmdbError, fetchDetails, fetchEpisodes, searchTmdb } from '../lib/tmdb';
 
 export const moviesRouter = new Hono<AppContext>();
 moviesRouter.use('*', requireAuth);
@@ -169,6 +173,72 @@ export function parseProgress(body: unknown): SaveProgressInput | { error: strin
   return { ...out, duration };
 }
 
+/** Numbers and "watched" of one video. */
+export function parseUpdateVideo(body: unknown): UpdateVideoInput | { error: string } {
+  if (!isRecord(body)) return { error: 'invalid_body' };
+  const out: UpdateVideoInput = {};
+  for (const [key, max] of EPISODE_LIMITS) {
+    const value = body[key];
+    if (value === undefined) continue;
+    if (!isInRange(value, max)) return { error: `invalid_${key}` };
+    out[key] = value;
+  }
+  if (body.watched !== undefined) {
+    if (typeof body.watched !== 'boolean') return { error: 'invalid_watched' };
+    out.watched = body.watched;
+  }
+  return Object.keys(out).length ? out : { error: 'nothing_to_update' };
+}
+
+/** Answers with the film as it is now. */
+async function sendMovie(c: Context<AppContext>, db: SupabaseClient, id: string, status: 200 | 201 = 200) {
+  const { data, error } = await db.from('movies').select(COLUMNS).eq('id', id).single();
+  if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
+  return c.json(toMovie(data), status);
+}
+
+/**
+ * Changes one video and, when it was played, moves the film on to "watching" or
+ * "watched". With `after` it does nothing when the video was played since then.
+ */
+async function updateVideo(
+  c: Context<AppContext>,
+  changes: Record<string, unknown>,
+  played: 'part' | 'whole' | null,
+  after?: string,
+) {
+  const videoId = c.req.param('videoId') ?? '';
+  if (!UUID.test(videoId)) return c.json({ error: 'not_found' }, 404);
+  const db = createSupabase(c.env);
+  const save = () => db.from('movie_videos').update(changes).eq('id', videoId);
+  const columns = 'movie_id, season, episode, movies(tmdb_type, status)';
+  // Two requests, because PostgREST applies or() to the updated row as well.
+  let saved = await (after ? save().is('last_played_at', null) : save()).select(columns).maybeSingle();
+  if (after && !saved.error && !saved.data) {
+    saved = await save().lt('last_played_at', after).select(columns).maybeSingle();
+  }
+  if (saved.error?.code === UNIQUE_VIOLATION) return c.json({ error: 'episode_exists' }, 409);
+  if (saved.error) return c.json({ error: 'db_error', detail: saved.error.message }, 500);
+  if (!saved.data) {
+    const { data, error } = await db.from('movie_videos').select('id').eq('id', videoId).maybeSingle();
+    if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
+    // It is there, so something newer was saved.
+    return data ? c.body(null, 204) : c.json({ error: 'not_found' }, 404);
+  }
+
+  const { movie_id: movieId, season, episode } = saved.data;
+  const film = saved.data.movies as unknown as { tmdb_type: string | null; status: MovieStatus };
+  const isEpisode = film.tmdb_type === 'tv' || season !== null || episode !== null;
+  // The end of one episode is not the end of the series.
+  const status: MovieStatus = played === 'whole' && !isEpisode ? 'watched' : 'watching';
+  // "Watched" stays when the film is played again.
+  if (played && film.status !== status && film.status !== 'watched') {
+    const { error } = await db.from('movies').update({ status }).eq('id', movieId).eq('status', film.status);
+    if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
+  }
+  return sendMovie(c, db, movieId);
+}
+
 // GET /api/movies — most recently touched first.
 moviesRouter.get('/', async (c) => {
   const { data, error } = await createSupabase(c.env)
@@ -199,9 +269,7 @@ moviesRouter.post('/', async (c) => {
   if (saved.error?.code === UNIQUE_VIOLATION) return c.json({ error: 'already_saved' }, 409);
   if (saved.error) return c.json({ error: 'db_error', detail: saved.error.message }, 500);
 
-  const { data, error } = await db.from('movies').select(COLUMNS).eq('id', saved.data).single();
-  if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
-  return c.json(toMovie(data), 201);
+  return sendMovie(c, db, saved.data, 201);
 });
 
 // GET /api/movies/lookup?q=&year= — titles in TMDB to choose from.
@@ -249,13 +317,60 @@ moviesRouter.delete('/:id/match', async (c) => {
   return c.json(toMovie(data));
 });
 
+// GET /api/movies/:id/seasons/:number — episodes from TMDB; nothing is stored.
+moviesRouter.get('/:id/seasons/:number', async (c) => {
+  const season = Number(c.req.param('number'));
+  if (!isInRange(season, 999)) return c.json({ error: 'invalid_season' }, 400);
+  const { data, error } = await createSupabase(c.env)
+    .from('movies')
+    .select('tmdb_id')
+    .eq('id', c.req.param('id'))
+    .eq('tmdb_type', 'tv')
+    .maybeSingle();
+  if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
+  if (!data) return c.json({ error: 'not_found' }, 404);
+  const episodes = await fetchEpisodes(c.env, data.tmdb_id, season);
+  c.header('Cache-Control', 'private, max-age=86400');
+  return c.json(episodes);
+});
+
+// POST /api/movies/:id/merge — { into }: the same film saved twice, or an
+// episode saved on its own. This entry's videos move there and it disappears.
+moviesRouter.post('/:id/merge', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const [from, into] = [c.req.param('id'), isRecord(body) ? body.into : undefined];
+  if (typeof into !== 'string' || !UUID.test(into) || !UUID.test(from) || from === into) {
+    return c.json({ error: 'invalid_movie' }, 400);
+  }
+  const db = createSupabase(c.env);
+  const { error } = await db.rpc('merge_movies', { p_from: from, p_into: into });
+  if (error?.message === 'not_found') return c.json({ error: 'not_found' }, 404);
+  if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
+  return sendMovie(c, db, into);
+});
+
+// PATCH /api/movies/videos/:videoId — the number of an episode, or whether it was watched.
+moviesRouter.patch('/videos/:videoId', async (c) => {
+  const input = parseUpdateVideo(await c.req.json().catch(() => null));
+  if ('error' in input) return c.json(input, 400);
+  const { watched, ...numbers } = input;
+  const now = new Date().toISOString();
+  return updateVideo(
+    c,
+    {
+      ...numbers,
+      ...(watched !== undefined && { position_seconds: 0, watched_at: watched ? now : null }),
+      // The next episode is counted from the last one played.
+      ...(watched && { last_played_at: now }),
+    },
+    watched ? 'whole' : null,
+  );
+});
+
 // PATCH /api/movies/videos/:videoId/progress — where the user stopped.
 moviesRouter.patch('/videos/:videoId/progress', async (c) => {
-  const videoId = c.req.param('videoId');
-  if (!UUID.test(videoId)) return c.json({ error: 'not_found' }, 404);
   const input = parseProgress(await c.req.json().catch(() => null));
   if ('error' in input) return c.json(input, 400);
-
   const { position, duration } = input;
   const share = duration ? position / duration : undefined;
   // The opening, or a 0 s reading after an ad: keep what is saved.
@@ -263,45 +378,17 @@ moviesRouter.patch('/videos/:videoId/progress', async (c) => {
   const finished = share !== undefined && share >= FINISHED;
   // A clock that is ahead must not block the saves from other devices.
   const now = new Date(Math.min(input.at ?? Infinity, Date.now())).toISOString();
-
-  const db = createSupabase(c.env);
-  const save = () =>
-    db
-      .from('movie_videos')
-      .update({
-        position_seconds: finished ? 0 : position,
-        ...(duration && { duration_seconds: duration }),
-        last_played_at: now,
-        ...(finished && { watched_at: now }),
-      })
-      .eq('id', videoId);
-  const columns = 'movie_id, season, episode, movies(tmdb_type, status)';
-  // Played for the first time, or later than what is saved. Two requests, because
-  // PostgREST applies or() to the updated row as well.
-  let saved = await save().is('last_played_at', null).select(columns).maybeSingle();
-  if (!saved.error && !saved.data) saved = await save().lt('last_played_at', now).select(columns).maybeSingle();
-  if (saved.error) return c.json({ error: 'db_error', detail: saved.error.message }, 500);
-  if (!saved.data) {
-    const { data, error } = await db.from('movie_videos').select('id').eq('id', videoId).maybeSingle();
-    if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
-    // It is there, so something newer was saved.
-    return data ? c.body(null, 204) : c.json({ error: 'not_found' }, 404);
-  }
-
-  const { movie_id: movieId, season, episode } = saved.data;
-  const film = saved.data.movies as unknown as { tmdb_type: string | null; status: MovieStatus };
-  const isEpisode = film.tmdb_type === 'tv' || season !== null || episode !== null;
-  // The end of one episode is not the end of the series.
-  const status: MovieStatus = finished && !isEpisode ? 'watched' : 'watching';
-  // "Watched" stays when the film is played again.
-  if (film.status !== status && film.status !== 'watched') {
-    const { error } = await db.from('movies').update({ status }).eq('id', movieId).eq('status', film.status);
-    if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
-  }
-
-  const { data, error } = await db.from('movies').select(COLUMNS).eq('id', movieId).single();
-  if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
-  return c.json(toMovie(data));
+  return updateVideo(
+    c,
+    {
+      position_seconds: finished ? 0 : position,
+      ...(duration && { duration_seconds: duration }),
+      last_played_at: now,
+      ...(finished && { watched_at: now }),
+    },
+    finished ? 'whole' : 'part',
+    now,
+  );
 });
 
 // PATCH /api/movies/:id — season and episode belong to the current video.
@@ -325,9 +412,7 @@ moviesRouter.patch('/:id', async (c) => {
     if (reset.error) return c.json({ error: 'db_error', detail: reset.error.message }, 500);
   }
 
-  const { data, error } = await db.from('movies').select(COLUMNS).eq('id', id).single();
-  if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
-  return c.json(toMovie(data));
+  return sendMovie(c, db, id);
 });
 
 // DELETE /api/movies/:id

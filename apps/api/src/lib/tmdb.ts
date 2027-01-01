@@ -1,4 +1,4 @@
-import type { MovieDetails, TmdbHit, TmdbType } from '@life-os/shared-types';
+import type { Episode, MovieDetails, TmdbHit, TmdbType } from '@life-os/shared-types';
 import type { Env } from '../types';
 
 /**
@@ -105,4 +105,19 @@ export function toDetails(raw: Json, type: TmdbType): MovieDetails {
 export async function fetchDetails(env: Env, type: TmdbType, id: number): Promise<{ title?: string; details: MovieDetails }> {
   const raw = await get(env, `/${type}/${id}`, { append_to_response: 'credits,translations' });
   return { title: text(raw.title ?? raw.name), details: toDetails(raw, type) };
+}
+
+export async function fetchEpisodes(env: Env, id: number, season: number): Promise<Episode[]> {
+  const path = `/tv/${id}/season/${season}`;
+  const episodes = list((await get(env, path)).episodes);
+  // As with the films, English is better than no description.
+  const english = episodes.every((e) => text(e.overview)) ? [] : list((await get(env, path, { language: 'en-US' })).episodes);
+  return episodes.map((e) => ({
+    number: e.episode_number,
+    name: text(e.name) ?? `Odcinek ${e.episode_number}`,
+    overview: text(e.overview) ?? text(english.find((x) => x.episode_number === e.episode_number)?.overview),
+    runtime: e.runtime || undefined,
+    airDate: text(e.air_date),
+    still: text(e.still_path),
+  }));
 }

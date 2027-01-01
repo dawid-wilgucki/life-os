@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import worker from '../src/index';
 import { signSession } from '../src/lib/jwt';
-import { parseProgress, parseSaveMovie, parseUpdateMovie } from '../src/routes/movies';
+import { parseProgress, parseSaveMovie, parseUpdateMovie, parseUpdateVideo } from '../src/routes/movies';
 import type { Env } from '../src/types';
 import { fakeKv } from './fake-kv';
 
@@ -240,4 +240,41 @@ it('forgets the position of a film marked as watched', async () => {
   await api('PATCH', '/m1', { status: 'watched' });
   expect(requests[1]).toMatchObject({ method: 'PATCH', path: '/rest/v1/movie_videos', body: { position_seconds: 0 } });
   expect(requests[1].query).toContain('movie_id=eq.m1');
+});
+
+it('changes the number of an episode and whether it was watched', async () => {
+  const change = (body: unknown) => api('PATCH', `/videos/${MOVIE_ID}`, body);
+  playing(3, { tmdb_type: 'tv', status: 'to_watch' });
+  expect((await change({ watched: true })).status).toBe(200);
+  expect(requests[0].body).toEqual({ position_seconds: 0, watched_at: expect.any(String), last_played_at: expect.any(String) });
+  expect(requests[1].body).toEqual({ status: 'watching' });
+
+  requests = [];
+  await change({ season: 1, episode: 4, watched: false });
+  expect(requests[0].body).toEqual({ season: 1, episode: 4, position_seconds: 0, watched_at: null });
+  expect(requests.map((r) => r.method)).toEqual(['PATCH', 'GET']);
+
+  reply = () => Response.json({ code: '23505', message: 'x' }, { status: 409 });
+  expect(await change({ episode: 4 })).toEqual({ status: 409, body: { error: 'episode_exists' } });
+});
+
+it('checks the change of an episode', () => {
+  expect(parseUpdateVideo({ season: 0, episode: 9999, watched: false })).toEqual({ season: 0, episode: 9999, watched: false });
+  for (const body of [null, {}, { season: null }, { season: 1000 }, { episode: 1.5 }, { watched: 'yes' }]) {
+    expect(parseUpdateVideo(body)).toHaveProperty('error');
+  }
+});
+
+it('joins two entries', async () => {
+  const from = MOVIE_ID.replace('3', '4');
+  reply = (path) => (path.includes('/rpc/') ? new Response(null, { status: 204 }) : Response.json(row));
+  expect(await api('POST', `/${from}/merge`, { into: MOVIE_ID })).toEqual({ status: 200, body: movie });
+  expect(requests[0]).toMatchObject({ path: '/rest/v1/rpc/merge_movies', body: { p_from: from, p_into: MOVIE_ID } });
+  expect(requests[1].query).toContain(`id=eq.${MOVIE_ID}`);
+
+  reply = () => Response.json({ code: 'P0001', message: 'not_found' }, { status: 400 });
+  expect((await api('POST', `/${from}/merge`, { into: MOVIE_ID })).status).toBe(404);
+  requests = [];
+  for (const into of [undefined, 'x', from]) expect((await api('POST', `/${from}/merge`, { into })).status).toBe(400);
+  expect(requests).toEqual([]);
 });

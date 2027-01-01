@@ -1,6 +1,8 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { Observable, defer, finalize, firstValueFrom, timeout } from 'rxjs';
-import type { MatchMovieInput, Movie, SaveMovieInput, SaveProgressInput, TmdbHit, UpdateMovieInput } from '@life-os/shared-types';
+import type {
+  Episode, MatchMovieInput, Movie, SaveMovieInput, SaveProgressInput, TmdbHit, UpdateMovieInput, UpdateVideoInput,
+} from '@life-os/shared-types';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { ToastService } from '../../core/toast.service';
@@ -81,6 +83,23 @@ export class MoviesService {
     this.change(this.api.delete<Movie>(`/api/movies/${id}/match`), (m) => this.replace(m))
       .pipe(finalize(() => this.unmatching.set(false)))
       .subscribe({ error: () => this.toast.error('Nie udało się usunąć opisu.') });
+  }
+
+  /** Episodes of a season from TMDB; the browser keeps them for a day. */
+  episodes(id: string, season: number) {
+    return this.api.get<Episode[]>(`/api/movies/${id}/seasons/${season}`).pipe(timeout(TIMEOUT_MS));
+  }
+
+  updateVideo(videoId: string, input: UpdateVideoInput) {
+    return this.change(this.api.patch<Movie>(`/api/movies/videos/${videoId}`, input), (m) => this.replace(m));
+  }
+
+  /** Moves the players of one entry to another; the first entry disappears. */
+  merge(from: string, into: string) {
+    return this.change(this.api.post<Movie>(`/api/movies/${from}/merge`, { into }), (m) => {
+      this.movies.update((all) => all.filter((x) => x.id !== from));
+      this.replace(m);
+    });
   }
 
   private replace(movie: Movie): void {
