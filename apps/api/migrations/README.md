@@ -5,7 +5,7 @@ policies**, so only the Worker's service-role key can read/write them.
 
 ## Apply
 
-**Option A — Supabase SQL editor:** paste each file in order (0001 → 0021) and run.
+**Option A — Supabase SQL editor:** paste each file in order (0001 → 0022) and run.
 
 **Option B — Supabase CLI:**
 
@@ -13,7 +13,7 @@ policies**, so only the Worker's service-role key can read/write them.
 supabase db push           # if using the CLI migration workflow
 # or apply directly:
 psql "$SUPABASE_DB_URL" -f 0001_google_accounts.sql
-# ...through 0021
+# ...through 0022
 ```
 
 ## Notes
@@ -35,4 +35,7 @@ psql "$SUPABASE_DB_URL" -f 0001_google_accounts.sql
 - `0021_movie_videos.sql` gives every film and episode its own row (player, resume
   point), prepares the films for TMDB details and adds the functions
   `save_movie_video`, `update_movie` and `merge_movies`. Run it **before**
-  deploying the Worker that needs it. Idempotent.
+  deploying the Worker that needs it. Idempotent until 0022.
+- `0022_drop_movie_links.sql` drops the old link columns that 0021 copied. It stops
+  by itself when a film has not been copied. Idempotent. After it the Worker from
+  before 0021 no longer works, so roll back only to later versions.
