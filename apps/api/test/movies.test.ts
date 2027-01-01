@@ -5,6 +5,9 @@ import { parseSaveMovie, parseUpdateMovie } from '../src/routes/movies';
 import type { Env } from '../src/types';
 import { fakeKv } from './fake-kv';
 
+// The session's account exists; auth.test.ts covers the check itself.
+vi.mock('../src/lib/accounts', () => ({ accountExists: async () => true }));
+
 const video = {
   id: 'v1', movie_id: 'm1', season: 2, episode: null, page_url: 'https://films.test/1', embed_url: 'https://player.test/e/1',
   position_seconds: 0, duration_seconds: null, last_played_at: null, watched_at: null, created_at: '2026-12-24T10:00:00Z',

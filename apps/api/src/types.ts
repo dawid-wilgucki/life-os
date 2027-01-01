@@ -17,6 +17,8 @@ export interface Env {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
   JWT_SECRET: string;
+  /** Optional: comma-separated emails that may sign in besides the stored accounts. Private, never commit them. */
+  ALLOWED_EMAILS?: string;
   TELEGRAM_BOT_TOKEN: string;
   TELEGRAM_CHAT_ID: string;
   /** Google AI Studio key: the fallback when Workers AI fails or its daily allowance runs out. */

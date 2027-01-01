@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import type { Book, BookFormat, BookShelf, SaveBookInput, StartUploadInput, UpdateBookInput } from '@life-os/shared-types';
 import type { AppContext } from '../types';
-import { requireAuth } from '../middleware/auth';
+import { readSession, requireAuth } from '../middleware/auth';
 import {
   BOOK_MIME,
   DriveError,
@@ -13,7 +13,6 @@ import {
   startUpload,
   trashFile,
 } from '../lib/books-drive';
-import { verifySession } from '../lib/jwt';
 import { createSupabase } from '../lib/supabase';
 
 export const booksRouter = new Hono<AppContext>();
@@ -112,7 +111,7 @@ booksRouter.onError((err, c) => {
 // requireAuth so it can do its own check.
 booksRouter.get('/:id/cover', async (c) => {
   const token = c.req.header('Authorization')?.replace('Bearer ', '') ?? c.req.query('token') ?? '';
-  const session = token ? await verifySession(token, c.env.JWT_SECRET) : null;
+  const session = await readSession(c.env, token);
   if (!session) return c.json({ error: 'unauthorized' }, 401);
 
   const { data, error } = await createSupabase(c.env)

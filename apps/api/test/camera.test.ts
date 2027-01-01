@@ -1,9 +1,12 @@
 import { createHmac } from 'node:crypto';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { CameraSession } from '@life-os/shared-types';
 import worker from '../src/index';
 import { signSession } from '../src/lib/jwt';
 import type { Env } from '../src/types';
+
+// The session's account exists; auth.test.ts covers the check itself.
+vi.mock('../src/lib/accounts', () => ({ accountExists: async () => true }));
 
 const env = { JWT_SECRET: 'session-secret', CAMERA_BASE_URL: 'https://home.example:8443/\n', CAMERA_BRIDGE_SECRET: 'bridge-secret\r\n', FRONTEND_ORIGIN: 'https://app.test' } as Env;
 const get = async (environment: Env, authorization?: string) =>

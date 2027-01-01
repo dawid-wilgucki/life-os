@@ -36,6 +36,8 @@ binding = "AI"
 # SHELLY_AUTH_KEY / SHELLY_SERVER_URI — Shelly app → User settings → Authorization cloud key.
 # SHELLY_WEBHOOK_SECRET (optional) — random string; enables /hooks/shelly/<secret>.
 
+# Optional secret: ALLOWED_EMAILS (comma-separated; who may sign in besides the accounts
+#   already in google_accounts. Private, never commit it).
 # Optional secret: TWELVE_DATA_API_KEY (personal/internal-use market data).
 # Optional secret: TMDB_READ_TOKEN (film details; the long "API Read Access Token").
 # Optional secrets: MYFUND_API_KEY (read-only access to portfolio values) and

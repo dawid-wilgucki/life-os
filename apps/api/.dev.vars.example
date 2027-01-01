@@ -6,6 +6,8 @@ GOOGLE_REDIRECT_URI=http://localhost:8787/auth/google/callback
 SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 JWT_SECRET=your-32-byte-hex-secret
+# Optional: comma-separated emails that may sign in besides the accounts already stored.
+ALLOWED_EMAILS=
 TELEGRAM_BOT_TOKEN=your-bot-token
 TELEGRAM_CHAT_ID=your-chat-id
 # Google AI Studio — aistudio.google.com → Get API key

@@ -6,6 +6,9 @@ import { upcomingDays } from '../src/routes/chat';
 import type { Env } from '../src/types';
 import { fakeKv } from './fake-kv';
 
+// The session's account exists; auth.test.ts covers the check itself.
+vi.mock('../src/lib/accounts', () => ({ accountExists: async () => true }));
+
 const call = (name: string, args: unknown) => ({ choices: [{ message: { content: null, tool_calls: [{ id: 'c1', function: { name, arguments: JSON.stringify(args) } }] } }] });
 const say = (content: string) => ({ choices: [{ message: { content } }] });
 const inbox = call('add_inbox_item', { text: 'kupić kwiaty' });

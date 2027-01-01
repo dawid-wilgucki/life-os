@@ -6,6 +6,9 @@ import { toDetails } from '../src/lib/tmdb';
 import type { Env } from '../src/types';
 import { fakeKv } from './fake-kv';
 
+// The session's account exists; auth.test.ts covers the check itself.
+vi.mock('../src/lib/accounts', () => ({ accountExists: async () => true }));
+
 // Shortened answers from the TMDB documentation.
 const film = {
   id: 550, title: 'Podziemny krąg', original_title: 'Fight Club', overview: '', release_date: '1999-10-15', runtime: 139,
