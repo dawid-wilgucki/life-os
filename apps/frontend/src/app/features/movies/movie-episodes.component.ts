@@ -192,7 +192,7 @@ export class MovieEpisodesComponent {
     const isNumber = (n: number | null): n is number => Number.isInteger(n) && n! >= 0;
     const [season, episode] = video ? [this.newSeason, this.newEpisode] : [this.season(), row.number!];
     // A new link alone needs no number.
-    const unnumbered = video?.episode === undefined && episode === null;
+    const unnumbered = video?.episode === undefined && episode === null && season === (video?.season ?? this.season());
     const moved = !!video && !unnumbered && (seasonOf(video) !== season || video.episode !== episode);
     if (moved && (!isNumber(season) || !isNumber(episode))) return this.toast.error('Podaj sezon i odcinek.');
 
