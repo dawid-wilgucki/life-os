@@ -85,9 +85,9 @@ export class MoviesService {
       .subscribe({ error: () => this.toast.error('Nie udało się usunąć opisu.') });
   }
 
-  /** Episodes of a season from TMDB; the browser keeps them for a day. */
-  episodes(id: string, season: number) {
-    return this.api.get<Episode[]>(`/api/movies/${id}/seasons/${season}`).pipe(timeout(TIMEOUT_MS));
+  /** Episodes of a season from TMDB. The browser keeps them for a day, so the address names the series. */
+  episodes({ id, tmdbId }: Movie, season: number) {
+    return this.api.get<Episode[]>(`/api/movies/${id}/seasons/${season}?tmdb=${tmdbId}`).pipe(timeout(TIMEOUT_MS));
   }
 
   updateVideo(videoId: string, input: UpdateVideoInput) {

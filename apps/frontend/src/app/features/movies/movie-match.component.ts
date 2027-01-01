@@ -5,6 +5,7 @@ import type { Movie, TmdbHit } from '@life-os/shared-types';
 import { Observable, Subscription, of, switchMap } from 'rxjs';
 import { parseFilmTitle, tmdbImage } from './film-title';
 import { MoviesService } from './movies.service';
+import { seasonOf } from './series';
 
 const ERRORS: Record<string, string> = {
   tmdb_not_configured: 'Brakuje tokenu TMDB w ustawieniach serwera.',
@@ -45,7 +46,7 @@ const ERRORS: Record<string, string> = {
               </label>
             </div>
           } @else {
-            <p class="mb-4">„{{ target.title }}” jest już na liście. Połączyć oba wpisy? Zostanie nowszy link.</p>
+            <p class="mb-4">„{{ target.title }}” jest już na liście. Połączyć oba wpisy? Zostanie link z wpisu „{{ movie().title }}”.</p>
           }
           @if (error()) { <p class="mb-3 text-sm text-red-400" role="alert">{{ error() }}</p> }
           <button type="submit" class="lo-btn" [disabled]="busy()">{{ target.tmdbType === 'tv' ? 'Dodaj odcinek' : 'Połącz' }}</button>
@@ -185,6 +186,8 @@ export class MovieMatchComponent implements AfterViewInit {
     const [season, episode] = [this.season, this.episode];
     const isSeries = target.tmdbType === 'tv';
     if (isSeries && !(Number.isInteger(season) && Number.isInteger(episode))) return this.error.set('Podaj sezon i odcinek.');
+    const taken = isSeries && target.videos.some((v) => v.episode === episode && seasonOf(v) === season);
+    if (taken && !confirm(`Sezon ${season}, odcinek ${episode} jest już zapisany. Zastąpić jego link?`)) return;
     const numbers = isSeries ? this.saveNumbers(season!, episode!) : of(null);
     this.start();
     this.request = numbers.pipe(switchMap(() => this.svc.merge(this.movie().id, target.id))).subscribe({

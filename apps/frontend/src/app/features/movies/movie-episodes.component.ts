@@ -22,7 +22,7 @@ interface Row extends Partial<Episode> {
   template: `
     <div class="mb-3 mt-10 flex flex-wrap items-center gap-3">
       <h2 class="text-lg font-semibold">Odcinki</h2>
-      <select class="lo-input w-auto" aria-label="Sezon" [ngModel]="season()" (ngModelChange)="chosen.set($event)">
+      <select class="lo-input w-auto" aria-label="Sezon" [ngModel]="season()" (ngModelChange)="show($event)">
         @for (s of seasons(); track s.number) { <option [ngValue]="s.number">{{ s.name }}</option> }
       </select>
       @if (loading()) { <span class="text-sm text-slate-400">Wczytuję…</span> }
@@ -107,16 +107,8 @@ export class MovieEpisodesComponent {
     // The extras (season 0) go last.
     return [...known, ...extra].sort((a, b) => (a.number || Infinity) - (b.number || Infinity));
   });
-  chosen = signal<number | null>(null);
   /** At first the season being watched; it does not jump while the user is here. */
-  season = computed(() => this.chosen() ?? this.first());
-  private first = computed(
-    () => {
-      const m = this.movie();
-      const current = m.videos.find((v) => v.episode !== undefined);
-      return nextEpisode(m)?.season ?? (current ? seasonOf(current) : (this.seasons()[0]?.number ?? 1));
-    },
-  );
+  season = signal(1);
 
   private episodes = signal<Episode[]>([]);
   loading = signal(false);
@@ -147,14 +139,26 @@ export class MovieEpisodesComponent {
   newEpisode: number | null = null;
 
   constructor() {
+    // Again only for another series, not when this one changes.
     effect(
       () => {
         this.id();
-        this.season();
-        untracked(() => this.load());
+        untracked(() => this.show(this.firstSeason()));
       },
       { allowSignalWrites: true },
     );
+  }
+
+  private firstSeason(): number {
+    const m = this.movie();
+    const current = m.videos.find((v) => v.episode !== undefined);
+    return nextEpisode(m)?.season ?? (current ? seasonOf(current) : (this.seasons()[0]?.number ?? 1));
+  }
+
+  show(season: number): void {
+    this.season.set(season);
+    this.editing.set(null);
+    this.load();
   }
 
   load(): void {
@@ -162,7 +166,7 @@ export class MovieEpisodesComponent {
     this.episodes.set([]);
     this.failed.set(false);
     this.loading.set(true);
-    this.request = this.svc.episodes(this.movie().id, this.season()).subscribe({
+    this.request = this.svc.episodes(this.movie(), this.season()).subscribe({
       next: (episodes) => {
         this.episodes.set(episodes);
         this.loading.set(false);
