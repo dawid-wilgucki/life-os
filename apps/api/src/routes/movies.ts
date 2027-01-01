@@ -161,9 +161,12 @@ export function parseProgress(body: unknown): SaveProgressInput | { error: strin
   if (!isRecord(body)) return { error: 'invalid_body' };
   const [position, duration] = [body.position, body.duration].map((v) => (typeof v === 'number' ? Math.floor(v) : v));
   if (!isInRange(position, MAX_SECONDS)) return { error: 'invalid_position' };
-  if (duration === undefined) return { position };
-  if (!isInRange(duration, MAX_SECONDS) || duration === 0) return { error: 'invalid_duration' };
-  return { position, duration };
+  const { at } = body;
+  if (at !== undefined && (typeof at !== 'number' || !(at > 0))) return { error: 'invalid_at' };
+  const out: SaveProgressInput = { position, ...(at !== undefined && { at }) };
+  if (duration === undefined) return out;
+  if (!isInRange(duration, MAX_SECONDS) || duration < Math.max(position, 1)) return { error: 'invalid_duration' };
+  return { ...out, duration };
 }
 
 // GET /api/movies — most recently touched first.
@@ -258,22 +261,32 @@ moviesRouter.patch('/videos/:videoId/progress', async (c) => {
   // The opening, or a 0 s reading after an ad: keep what is saved.
   if (share !== undefined && share < STARTED) return c.body(null, 204);
   const finished = share !== undefined && share >= FINISHED;
-  const now = new Date().toISOString();
+  // A clock that is ahead must not block the saves from other devices.
+  const now = new Date(Math.min(input.at ?? Infinity, Date.now())).toISOString();
 
   const db = createSupabase(c.env);
-  const saved = await db
-    .from('movie_videos')
-    .update({
-      position_seconds: finished ? 0 : position,
-      ...(duration && { duration_seconds: duration }),
-      last_played_at: now,
-      ...(finished && { watched_at: now }),
-    })
-    .eq('id', videoId)
-    .select('movie_id, season, episode, movies(tmdb_type, status)')
-    .maybeSingle();
+  const save = () =>
+    db
+      .from('movie_videos')
+      .update({
+        position_seconds: finished ? 0 : position,
+        ...(duration && { duration_seconds: duration }),
+        last_played_at: now,
+        ...(finished && { watched_at: now }),
+      })
+      .eq('id', videoId);
+  const columns = 'movie_id, season, episode, movies(tmdb_type, status)';
+  // Played for the first time, or later than what is saved. Two requests, because
+  // PostgREST applies or() to the updated row as well.
+  let saved = await save().is('last_played_at', null).select(columns).maybeSingle();
+  if (!saved.error && !saved.data) saved = await save().lt('last_played_at', now).select(columns).maybeSingle();
   if (saved.error) return c.json({ error: 'db_error', detail: saved.error.message }, 500);
-  if (!saved.data) return c.json({ error: 'not_found' }, 404);
+  if (!saved.data) {
+    const { data, error } = await db.from('movie_videos').select('id').eq('id', videoId).maybeSingle();
+    if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
+    // It is there, so something newer was saved.
+    return data ? c.body(null, 204) : c.json({ error: 'not_found' }, 404);
+  }
 
   const { movie_id: movieId, season, episode } = saved.data;
   const film = saved.data.movies as unknown as { tmdb_type: string | null; status: MovieStatus };
@@ -282,7 +295,7 @@ moviesRouter.patch('/videos/:videoId/progress', async (c) => {
   const status: MovieStatus = finished && !isEpisode ? 'watched' : 'watching';
   // "Watched" stays when the film is played again.
   if (film.status !== status && film.status !== 'watched') {
-    const { error } = await db.from('movies').update({ status }).eq('id', movieId);
+    const { error } = await db.from('movies').update({ status }).eq('id', movieId).eq('status', film.status);
     if (error) return c.json({ error: 'db_error', detail: error.message }, 500);
   }
 
@@ -303,7 +316,12 @@ moviesRouter.patch('/:id', async (c) => {
   if (updated.error) return c.json({ error: 'db_error', detail: updated.error.message }, 500);
   if (!updated.data) return c.json({ error: 'not_found' }, 404);
   if (input.status === 'watched') {
-    const reset = await db.from('movie_videos').update({ position_seconds: 0 }).eq('movie_id', id).gt('position_seconds', 0);
+    // The time stops a save that is still on its way.
+    const reset = await db
+      .from('movie_videos')
+      .update({ position_seconds: 0, last_played_at: new Date().toISOString() })
+      .eq('movie_id', id)
+      .gt('position_seconds', 0);
     if (reset.error) return c.json({ error: 'db_error', detail: reset.error.message }, 500);
   }
 

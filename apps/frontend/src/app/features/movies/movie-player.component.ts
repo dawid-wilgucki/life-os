@@ -89,6 +89,7 @@ export class MoviePlayerComponent implements OnInit, OnDestroy {
   link!: PlayerLink;
   private schedule = new SaveSchedule();
   private stopped = false;
+  private warned = false;
   readonly time = formatTime;
 
   ngOnInit(): void {
@@ -122,10 +123,15 @@ export class MoviePlayerComponent implements OnInit, OnDestroy {
 
   private save(state: PlayerState, closing = false): void {
     if (this.stopped || !this.schedule.due(state, Date.now(), closing)) return;
-    this.svc.saveProgress(this.video().id, state, closing).catch(() => {
-      // The next report tries again.
-      this.schedule = new SaveSchedule();
-    });
+    this.svc.saveProgress(this.video().id, state, closing).then(
+      () => this.schedule.settle(true, Date.now()),
+      (err) => {
+        console.warn('Saving the position failed', err);
+        this.schedule.settle(false, Date.now());
+        if (!this.warned) this.toast.error('Nie udało się zapisać czasu filmu. Próbuję dalej.');
+        this.warned = true;
+      },
+    );
   }
 
   saveTyped(): void {

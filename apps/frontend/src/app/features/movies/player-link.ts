@@ -16,6 +16,8 @@ export const STARTED = 0.05;
 export const FINISHED = 0.9;
 
 const SAVE_EVERY_MS = 15_000;
+/** The API takes up to 24 hours. */
+const MAX_SECONDS = 24 * 3600;
 
 export class PlayerLink {
   private player?: { window: Window; origin: string };
@@ -72,22 +74,43 @@ function readState(data: Record<string, unknown>): PlayerState | null {
 
 /** Decides when a position is worth saving: every 15 s, after a pause and after a jump. */
 export class SaveSchedule {
-  private saved?: { position: number; at: number };
+  private seen?: { position: number; at: number };
+  private sent?: { position: number; at: number };
+  private pending = false;
+  private retryAt = 0;
 
   due(state: PlayerState, now: number, closing = false): boolean {
-    const share = state.position / state.duration;
+    const { position, duration } = state;
+    const before = this.seen;
+    this.seen = { position, at: now };
+    const share = position / duration;
     if (share < STARTED) return false;
-    const last = this.saved;
-    if (last) {
-      const moved = Math.abs(state.position - last.position);
-      if (moved < 1) return false;
+    if (closing && this.pending) return this.send(position, now); // The last one may never arrive.
+    if (!closing && now < this.retryAt) return false;
+    if (this.sent) {
+      if (Math.abs(position - this.sent.position) < 1) return false;
       // The credits: already saved as watched.
-      if (share >= FINISHED && last.position / state.duration >= FINISHED) return false;
-      const jumped = Math.abs(moved - (now - last.at) / 1000) > 30;
-      if (!closing && !state.paused && !jumped && share < FINISHED && now - last.at < SAVE_EVERY_MS) return false;
+      if (share >= FINISHED && this.sent.position / duration >= FINISHED) return false;
+      // Further than playing at double speed would get, or back.
+      const moved = before ? position - before.position : 0;
+      const jumped = moved < -1 || moved > (2 * (now - (before?.at ?? now))) / 1000 + 3;
+      if (!closing && !state.paused && !jumped && share < FINISHED && now - this.sent.at < SAVE_EVERY_MS) return false;
     }
-    this.saved = { position: state.position, at: now };
+    return this.send(position, now);
+  }
+
+  private send(position: number, now: number): true {
+    this.sent = { position, at: now };
+    this.pending = true;
     return true;
+  }
+
+  /** The answer to the last save. After a failure the next try waits. */
+  settle(ok: boolean, now: number): void {
+    this.pending = false;
+    if (ok) return;
+    this.sent = undefined;
+    this.retryAt = now + SAVE_EVERY_MS;
   }
 }
 
@@ -104,7 +127,8 @@ export function parseTime(text: string): number | null {
   const match = /^(?:(\d{1,2}):)?(\d{1,2}):([0-5]\d)$/.exec(text.trim());
   if (match) {
     const [hours, minutes, seconds] = match.slice(1).map((n) => Number(n ?? 0));
-    return hours && minutes > 59 ? null : hours * 3600 + minutes * 60 + seconds;
+    const total = hours * 3600 + minutes * 60 + seconds;
+    return (hours && minutes > 59) || total > MAX_SECONDS ? null : total;
   }
   return /^\d{1,3}$/.test(text.trim()) ? Number(text) * 60 : null;
 }

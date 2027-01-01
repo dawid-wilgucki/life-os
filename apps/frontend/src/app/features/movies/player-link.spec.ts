@@ -70,16 +70,34 @@ it('saves every 15 s, after a pause, a jump and when closing', () => {
   expect(due(75, 35)).toBe(true);
   expect(due(80, 40, true)).toBe(true);
   expect(due(80, 90, true)).toBe(false); // nothing new
-  expect(due(400, 92)).toBe(true);
+  expect(due(110, 91)).toBe(true); // +30 s
+  expect(due(100, 92)).toBe(true); // -10 s
+  expect(due(400, 93)).toBe(true);
   expect(due(405, 97)).toBe(false);
+  schedule.settle(true, 97_000);
   expect(due(405, 97, false, true)).toBe(true);
   expect(due(900, 98)).toBe(true); // watched
   expect(due(950, 148)).toBe(false); // credits
   expect(due(500, 149)).toBe(true); // back again
+  expect(due(500, 149, false, true)).toBe(true); // closing before the answer came
+  schedule.settle(true, 149_000);
+  expect(due(500, 149, false, true)).toBe(false);
+});
+
+it('waits before trying again after a failure', () => {
+  const schedule = new SaveSchedule();
+  const due = (position: number, second: number, closing = false) =>
+    schedule.due({ position, duration: 1000, paused: false }, second * 1000, closing);
+  expect(due(950, 0)).toBe(true);
+  schedule.settle(false, 0);
+  expect(due(951, 1)).toBe(false);
+  expect(due(951, 1, true)).toBe(true); // no later chance
+  schedule.settle(false, 1000);
+  expect(due(966, 16)).toBe(true); // also the end of the film
 });
 
 it('writes and reads the time', () => {
   expect([0, 65, 4325].map(formatTime)).toEqual(['0:00', '1:05', '1:12:05']);
   expect(['1:12:05', ' 12:05 ', '72', '90:00', '0'].map(parseTime)).toEqual([4325, 725, 4320, 5400, 0]);
-  expect(['', 'abc', '1:2', '1:75', '1:72:05', '-5', '1.5'].map(parseTime)).toEqual(Array(7).fill(null));
+  expect(['', 'abc', '1:2', '1:75', '1:72:05', '-5', '1.5', '24:00:01'].map(parseTime)).toEqual(Array(8).fill(null));
 });

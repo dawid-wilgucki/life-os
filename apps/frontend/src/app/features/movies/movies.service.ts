@@ -98,25 +98,28 @@ export class MoviesService {
   }
 
   /**
-   * Plain fetch with keepalive, so the last position is saved also when the tab
-   * is being closed. Only then it cannot wait for the other changes.
+   * Saves where the user stopped. A tab that is being closed cannot wait for the
+   * other changes and needs a plain fetch with keepalive; the time in the request
+   * keeps an older position from winning.
    */
   async saveProgress(videoId: string, { position, duration }: SaveProgressInput, closing = false): Promise<void> {
-    const send = async (): Promise<Movie | null> => {
-      const res = await fetch(`${environment.apiBase}/api/movies/videos/${videoId}/progress`, {
-        method: 'PATCH',
-        keepalive: true,
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.auth.token()}` },
-        body: JSON.stringify({ position, duration }),
-      });
-      if (!res.ok) throw new Error(`Saving the position failed: ${res.status}`);
-      return res.status === 204 ? null : res.json();
-    };
+    const path = `/api/movies/videos/${videoId}/progress`;
+    const body: SaveProgressInput = { position, duration, at: Date.now() };
     const apply = (movie: Movie | null) => movie && this.replace(movie);
-    if (closing) {
-      this.changes++;
-      apply(await send());
-    } else await firstValueFrom(this.change(defer(send), apply));
+    if (!closing) {
+      await firstValueFrom(this.change(this.api.patch<Movie | null>(path, body), apply));
+      return;
+    }
+    this.changes++;
+    const res = await fetch(environment.apiBase + path, {
+      method: 'PATCH',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.auth.token()}` },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`Saving the position failed: ${res.status}`);
+    this.changes++;
+    if (res.status !== 204) apply(await res.json());
   }
 
   remove(id: string): void {

@@ -163,8 +163,8 @@ it('validates updates', () => {
 
 it('checks the position', () => {
   expect(parseProgress({ position: 61.9, duration: 7200.4 })).toEqual({ position: 61, duration: 7200 });
-  expect(parseProgress({ position: 0 })).toEqual({ position: 0 });
-  for (const body of [null, {}, { position: -1 }, { position: '5' }, { position: 90000 }, { position: 5, duration: 0 }, { position: 5, duration: null }]) {
+  expect(parseProgress({ position: 0, at: 5 })).toEqual({ position: 0, at: 5 });
+  for (const body of [null, {}, { position: -1 }, { position: '5' }, { position: 90000 }, { position: 5, duration: 0 }, { position: 5, duration: null }, { position: 90, duration: 60 }, { position: 5, at: 'x' }]) {
     expect(parseProgress(body)).toHaveProperty('error');
   }
 });
@@ -186,6 +186,19 @@ it('saves the position and marks the film as being watched', async () => {
   expect(requests[0]).toMatchObject({ method: 'PATCH', path: '/rest/v1/movie_videos', body: { position_seconds: 3600, duration_seconds: 7200 } });
   expect(requests[0].body).not.toHaveProperty('watched_at');
   expect(requests[1].body).toEqual({ status: 'watching' });
+  expect(requests[1].query).toContain('status=eq.to_watch'); // not when it was marked as watched meanwhile
+});
+
+it('lets a newer save win over one that arrives late', async () => {
+  const at = Date.parse('2026-12-31T20:00:00Z');
+  reply = (_, method) => Response.json(method === 'PATCH' ? [] : [{ id: MOVIE_ID }]);
+  expect(await progress({ position: 3600, duration: 7200, at })).toEqual({ status: 204, body: null });
+  expect(requests[0].query).toContain('last_played_at=is.null');
+  expect(requests[1].query).toContain('last_played_at=lt.2026-12-31T20:00:00.000Z');
+  expect(requests[0].body).toMatchObject({ last_played_at: '2026-12-31T20:00:00.000Z' });
+  requests = [];
+  await progress({ position: 3600, at: Date.now() + 9e6 }); // a clock that is ahead
+  expect(Date.parse((requests[0].body as { last_played_at: string }).last_played_at)).toBeLessThanOrEqual(Date.now());
 });
 
 it('saves a time typed in by hand, also zero', async () => {
