@@ -1,9 +1,8 @@
 import { Hono } from 'hono';
 import type { Wardrobe, WardrobeItem, WardrobeSection, WardrobeSuggestion } from '@life-os/shared-types';
 import type { AppContext, Env } from '../types';
-import { requireAuth } from '../middleware/auth';
+import { readSession, requireAuth } from '../middleware/auth';
 import { googleFetch } from '../lib/google';
-import { verifySession } from '../lib/jwt';
 import { AiError, aiJson } from '../lib/ai';
 
 const DRIVE = 'https://www.googleapis.com/drive/v3/files';
@@ -106,7 +105,7 @@ function normalize(json: any): Wardrobe {
 // Registered before requireAuth so it can do its own (header-or-query) check.
 wardrobeRouter.get('/photo/:name', async (c) => {
   const token = c.req.header('Authorization')?.replace('Bearer ', '') ?? c.req.query('token') ?? '';
-  const session = token ? await verifySession(token, c.env.JWT_SECRET) : null;
+  const session = await readSession(c.env, token);
   if (!session) return c.json({ error: 'unauthorized' }, 401);
 
   const name = decodeURIComponent(c.req.param('name'));

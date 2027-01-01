@@ -7,8 +7,10 @@ import {
   cacheAccessToken,
 } from '../lib/google';
 import { createSupabase } from '../lib/supabase';
-import { signSession, verifySession } from '../lib/jwt';
+import { signSession } from '../lib/jwt';
 import { booksReturnUrl } from '../lib/books-drive';
+import { checkSignIn } from '../lib/accounts';
+import { readSession } from '../middleware/auth';
 
 export const authRouter = new Hono<AppContext>();
 
@@ -49,21 +51,27 @@ authRouter.get('/google/callback', async (c) => {
       );
     }
     if (!token.id_token) return c.text('missing id_token', 400);
-    const { email } = decodeIdToken(token.id_token);
+    const { email, emailVerified } = decodeIdToken(token.id_token);
+    if (!email || !emailVerified) return c.text('This Google account has no verified email address.', 403);
+
+    // Owner only: decided before anything of this account is stored.
+    const { allowed, accountId: existingId } = await checkSignIn(c.env, email);
+    if (!allowed) {
+      return c.text(
+        'Access denied. This is a private app and this Google account is not allowed to sign in. ' +
+          'Nothing was saved. You can remove the access you just granted at ' +
+          'https://myaccount.google.com/permissions.',
+        403,
+      );
+    }
 
     const supabase = createSupabase(c.env);
     const expiry = new Date(Date.now() + token.expires_in * 1000).toISOString();
 
-    // Single user: one row keyed by email; id stays stable across re-auth.
-    const { data: existing } = await supabase
-      .from('google_accounts')
-      .select('id')
-      .eq('email', email)
-      .maybeSingle();
-
+    // One row per email; id stays stable across re-auth.
     let accountId: string;
-    if (existing?.id) {
-      accountId = existing.id as string;
+    if (existingId) {
+      accountId = existingId;
       await supabase
         .from('google_accounts')
         .update({ refresh_token: token.refresh_token, scope: token.scope, token_expiry: expiry })
@@ -98,7 +106,7 @@ authRouter.get('/google/callback', async (c) => {
 authRouter.get('/status', async (c) => {
   const header = c.req.header('Authorization') ?? '';
   const tokenStr = header.startsWith('Bearer ') ? header.slice(7) : '';
-  const session = tokenStr ? await verifySession(tokenStr, c.env.JWT_SECRET) : null;
+  const session = await readSession(c.env, tokenStr);
   if (!session) return c.json({ authenticated: false });
 
   const supabase = createSupabase(c.env);

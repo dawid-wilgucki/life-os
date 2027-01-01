@@ -1,6 +1,18 @@
 import { createMiddleware } from 'hono/factory';
-import type { AppContext } from '../types';
-import { verifySession } from '../lib/jwt';
+import type { AppContext, Env } from '../types';
+import { accountExists } from '../lib/accounts';
+import { verifySession, type SessionPayload } from '../lib/jwt';
+
+/**
+ * The session behind a token, or null. A valid signature is not enough: a
+ * session lasts 30 days, so its account must still be in `google_accounts`.
+ * Deleting the row there ends the account's sessions at once. Throws (500, not
+ * 401) when the database cannot be read, so an outage does not log the owner out.
+ */
+export async function readSession(env: Env, token: string): Promise<SessionPayload | null> {
+  const session = token ? await verifySession(token, env.JWT_SECRET) : null;
+  return session && (await accountExists(env, session.sub)) ? session : null;
+}
 
 /**
  * Gate for /api/* routes. Expects `Authorization: Bearer <session-jwt>`,
@@ -8,10 +20,7 @@ import { verifySession } from '../lib/jwt';
  */
 export const requireAuth = createMiddleware<AppContext>(async (c, next) => {
   const header = c.req.header('Authorization') ?? '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
-  if (!token) return c.json({ error: 'unauthorized' }, 401);
-
-  const session = await verifySession(token, c.env.JWT_SECRET);
+  const session = await readSession(c.env, header.startsWith('Bearer ') ? header.slice(7) : '');
   if (!session) return c.json({ error: 'unauthorized' }, 401);
 
   c.set('session', session);

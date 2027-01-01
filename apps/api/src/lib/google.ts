@@ -82,12 +82,12 @@ export async function refreshAccessToken(
 }
 
 /** Decode (not cryptographically verify) a Google id_token's claims. */
-export function decodeIdToken(idToken: string): { sub: string; email: string } {
+export function decodeIdToken(idToken: string): { sub: string; email?: string; emailVerified: boolean } {
   const part = idToken.split('.')[1] ?? '';
   const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
   const pad = b64.length % 4 ? 4 - (b64.length % 4) : 0;
   const data = JSON.parse(atob(b64 + '='.repeat(pad)));
-  return { sub: data.sub, email: data.email };
+  return { sub: data.sub, email: data.email, emailVerified: data.email_verified !== false };
 }
 
 /** Store a freshly-issued access token in KV with a safety-margin TTL. */

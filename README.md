@@ -73,6 +73,7 @@ cp apps/api/.dev.vars.example apps/api/.dev.vars
 | `SUPABASE_URL`              | `https://<ref>.supabase.co`                                |
 | `SUPABASE_SERVICE_ROLE_KEY` | service-role key (Worker only — bypasses RLS)              |
 | `JWT_SECRET`                | `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
+| `ALLOWED_EMAILS`            | optional, comma-separated emails that may sign in besides the accounts already stored (see [Security](#8-security)) |
 | `TELEGRAM_BOT_TOKEN`        | from @BotFather                                            |
 | `TELEGRAM_CHAT_ID`          | your numeric chat id                                       |
 | `SHELLY_AUTH_KEY`           | Shelly app → User settings → Authorization cloud key       |
@@ -93,7 +94,10 @@ Non-secret vars (`FRONTEND_ORIGIN`) live in `apps/api/wrangler.toml`.
 3. Authorized redirect URIs:
    - `http://localhost:8787/auth/google/callback` (dev)
    - `https://<your-worker>.workers.dev/auth/google/callback` (prod)
-4. OAuth consent screen → add yourself as a **test user** (or publish).
+4. OAuth consent screen → keep it in **Testing** and add only yourself as a
+   **test user**. In this mode Google ends the granted access after 7 days, so
+   you sign in again every week. A published app avoids that; then only the
+   Worker's own check (see [Security](#8-security)) keeps other accounts out.
    Scopes used: `tasks`, `calendar`, `drive` (full — the wardrobe JSON is
    edited in place, so `drive.file`/`drive.readonly` aren't enough),
    `gmail.readonly`, `openid email profile`.
@@ -225,6 +229,18 @@ Configuration is one-off; afterwards the device calls the Worker directly.
 
 ## 8. Security
 
+- **Sign-in is owner-only.** Modules are not scoped by account, so every account
+  in `google_accounts` can see and change everything. The first account to sign
+  in claims an empty table. After that any other account gets a 403 and nothing
+  of it is stored. If the table cannot be read, nobody gets in.
+- To sign in with another account as well, or to decide who may claim an empty
+  table, set the optional secret `ALLOWED_EMAILS`
+  (`npx wrangler secret put ALLOWED_EMAILS`). Accounts already stored keep
+  working even when they are not on the list. Never commit the addresses.
+- Sessions last 30 days, but each request checks that the account is still in
+  `google_accounts`. Deleting a row there ends that account's sessions at once.
+- Check in Supabase that `google_accounts` holds only your own address. Delete
+  any other row, but never your own: an empty table is open to the first sign-in.
 - `.env` and `apps/api/.dev.vars` are gitignored — **never commit secrets**.
 - The Supabase **service-role key** bypasses RLS and lives only in the Worker.
 - Rotate any secret that has been shared or committed by accident.

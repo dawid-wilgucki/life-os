@@ -5,6 +5,9 @@ import { parseSaveBook, parseStartUpload, parseUpdateBook } from '../src/routes/
 import type { Env } from '../src/types';
 import { fakeKv } from './fake-kv';
 
+// The session's account exists; auth.test.ts covers the check itself.
+vi.mock('../src/lib/accounts', () => ({ accountExists: async () => true }));
+
 const COVER = '/9j/4AAQ';
 const row = {
   id: 'b1', title: 'Lalka', format: 'epub', size_bytes: 5, has_cover: true, drive_file_id: 'f1',

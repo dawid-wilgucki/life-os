@@ -6,6 +6,9 @@ import { parsePeriod, requestsFor, toPoints } from '../src/lib/solar-history';
 import type { Env } from '../src/types';
 import { fakeKv } from './fake-kv';
 
+// The session's account exists; auth.test.ts covers the check itself.
+vi.mock('../src/lib/accounts', () => ({ accountExists: async () => true }));
+
 const SN = ['T620400072248491', 'T621000002615458'];
 type Sent = { path: string; body: Record<string, unknown>; token: string | null };
 let sent: Sent[];
