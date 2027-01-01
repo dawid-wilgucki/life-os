@@ -490,6 +490,24 @@ export interface MovieVideo {
   watchedAt?: IsoDateTime;
 }
 
+export interface UpdateVideoInput {
+  season?: number;
+  episode?: number;
+  watched?: boolean;
+}
+
+/** An episode in TMDB, whether it has a saved player or not. */
+export interface Episode {
+  number: number;
+  name: string;
+  overview?: string;
+  /** Minutes. */
+  runtime?: number;
+  airDate?: IsoDate;
+  /** A frame from the episode, as a path like the other images. */
+  still?: string;
+}
+
 /** In seconds. With the duration, the start is skipped and the end means watched. */
 export interface SaveProgressInput {
   position: number;

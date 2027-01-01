@@ -1,23 +1,25 @@
 import { Component, OnInit, computed, effect, inject, input, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
-import type { Movie, MovieStatus } from '@life-os/shared-types';
+import type { Movie, MovieStatus, MovieVideo } from '@life-os/shared-types';
 import { ToastService } from '../../core/toast.service';
 import { PageBackgroundComponent } from '../../shared/page-background.component';
 import { tmdbImage } from './film-title';
 import { toHttps } from './movie-link';
 import { episodeOf, posterOf } from './movie-list';
+import { MovieEpisodesComponent } from './movie-episodes.component';
 import { MovieMatchComponent } from './movie-match.component';
 import { MoviePlayerComponent } from './movie-player.component';
 import { MoviesService } from './movies.service';
 import { formatTime } from './player-link';
+import { episodeAfter, nextEpisode } from './series';
 import { TmdbNoticeComponent } from './tmdb-notice.component';
 
 /** One film: the player (with ?play=), the description and the cast. */
 @Component({
   selector: 'app-movie-page',
   standalone: true,
-  imports: [FormsModule, MovieMatchComponent, MoviePlayerComponent, PageBackgroundComponent, RouterLink, TmdbNoticeComponent],
+  imports: [FormsModule, MovieEpisodesComponent, MovieMatchComponent, MoviePlayerComponent, PageBackgroundComponent, RouterLink, TmdbNoticeComponent],
   styles: `
     .backdrop {
       mask-image: linear-gradient(#000 30%, transparent);
@@ -35,21 +37,31 @@ import { TmdbNoticeComponent } from './tmdb-notice.component';
         <div class="mb-4 flex items-center gap-3">
           @if (playing()) {
             <a class="lo-btn-ghost shrink-0" [routerLink]="[]">← Opis</a>
-            <span class="min-w-0 truncate font-semibold">{{ m.title }}</span>
+            <span class="min-w-0 truncate font-semibold">{{ m.title }} {{ episode(playing()!) }}</span>
           } @else {
             <a class="lo-btn-ghost -ml-3 shrink-0" routerLink="/movies">← Filmy</a>
           }
         </div>
 
         @if (playing()) {
-          <app-movie-player #player [movie]="m" [video]="playing()!" [fromStart]="from() === '0'">
-            @if (playing()!.pageUrl; as page) {
-              <a class="lo-btn-ghost" [href]="page" target="_blank" rel="noopener noreferrer">Otwórz stronę filmu ↗</a>
-            }
-            @if (m.status !== 'watched') {
-              <button class="lo-btn" (click)="player.stop(); markWatched(m)">✓ Obejrzane</button>
-            }
-          </app-movie-player>
+          <!-- A new player for every episode, not for every saved position. -->
+          @for (v of [playing()!]; track v.id) {
+            <app-movie-player #player [movie]="m" [video]="v" [fromStart]="from() === '0'">
+              @if (v.pageUrl) {
+                <a class="lo-btn-ghost" [href]="v.pageUrl" target="_blank" rel="noopener noreferrer">Otwórz stronę filmu ↗</a>
+              }
+              @if (following()?.video; as next) {
+                <a class="lo-btn-ghost" [routerLink]="[]" [queryParams]="{ play: next.id }" replaceUrl>Następny odcinek ▶</a>
+              }
+              @if (isEpisode(m, v)) {
+                @if (!v.watchedAt || v.position) {
+                  <button class="lo-btn" (click)="player.stop(); markEpisode(m, v)">✓ Odcinek obejrzany</button>
+                }
+              } @else if (m.status !== 'watched') {
+                <button class="lo-btn" (click)="player.stop(); markWatched(m)">✓ Obejrzane</button>
+              }
+            </app-movie-player>
+          }
         } @else {
           <section class="flex flex-col gap-6 pt-4 sm:flex-row sm:pt-36">
             <span class="relative flex aspect-[2/3] w-32 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-800 text-5xl shadow-2xl sm:w-56 sm:self-start">
@@ -70,12 +82,21 @@ import { TmdbNoticeComponent } from './tmdb-notice.component';
               }
 
               <div class="mt-5 flex flex-wrap items-center gap-2">
-                @if (m.videos[0]; as v) {
-                  <a class="lo-btn px-6" [routerLink]="[]" [queryParams]="{ play: v.id }">
-                    ▶ {{ v.position ? 'Wznów od ' + time(v.position) : m.status === 'watching' ? 'Oglądaj dalej' : 'Odtwórz' }}
-                  </a>
-                  @if (v.position) {
-                    <a class="lo-btn-ghost" [routerLink]="[]" [queryParams]="{ play: v.id, from: 0 }">Od początku</a>
+                @if (next(); as n) {
+                  @if (n.video) {
+                    <a class="lo-btn px-6" [routerLink]="[]" [queryParams]="{ play: n.video.id }">▶ Następny: {{ episode(n) }}</a>
+                  } @else {
+                    <span class="mr-2 text-sm text-slate-300">Następny odcinek: {{ episode(n) }}. Dodaj do niego link na liście niżej.</span>
+                  }
+                } @else {
+                  @if (m.videos[0]; as v) {
+                    <a class="lo-btn px-6" [routerLink]="[]" [queryParams]="{ play: v.id }">
+                      ▶ {{ v.position ? 'Wznów od ' + time(v.position) : m.status === 'watching' ? 'Oglądaj dalej' : 'Odtwórz' }}
+                      {{ m.tmdbType === 'tv' ? episode(v) : '' }}
+                    </a>
+                    @if (v.position) {
+                      <a class="lo-btn-ghost" [routerLink]="[]" [queryParams]="{ play: v.id, from: 0 }">Od początku</a>
+                    }
                   }
                 }
                 @if (m.status === 'watched') {
@@ -120,6 +141,10 @@ import { TmdbNoticeComponent } from './tmdb-notice.component';
             </div>
           </section>
 
+          @if (m.tmdbType === 'tv') {
+            <app-movie-episodes [movie]="m" />
+          }
+
           @if (cast().length) {
             <h2 class="mb-3 mt-10 text-lg font-semibold">Obsada</h2>
             <ul class="flex gap-4 overflow-x-auto pb-2">
@@ -152,7 +177,7 @@ import { TmdbNoticeComponent } from './tmdb-notice.component';
 
       @if (matching()) {
         <app-movie-match
-          [movie]="m" (matched)="matching.set(false)" (skipped)="matching.set(false)" (closed)="matching.set(false)"
+          [movie]="m" (matched)="onMatched($event)" (skipped)="matching.set(false)" (closed)="matching.set(false)"
         />
       }
     } @else {
@@ -182,6 +207,10 @@ export class MoviePageComponent implements OnInit {
 
   movie = computed(() => this.svc.movies().find((m) => m.id === this.id()));
   playing = computed(() => this.movie()?.videos.find((v) => v.id === this.play()));
+  /** After the one being played; and what to watch when it is finished. */
+  following = computed(() => this.playing() && episodeAfter(this.movie()!, this.playing()!));
+  next = computed(() => nextEpisode(this.movie()!));
+  readonly episode = episodeOf;
   readonly time = formatTime;
   matching = signal(false);
 
@@ -192,8 +221,8 @@ export class MoviePageComponent implements OnInit {
     const m = this.movie();
     return m?.details?.originalTitle !== m?.title ? m?.details?.originalTitle : undefined;
   });
-  /** Without a match it may be a series too. */
-  isSeries = computed(() => this.movie()?.tmdbType !== 'movie' || !!episodeOf(this.movie()!));
+  /** Without a match it may be a series too; a matched one has the list of episodes. */
+  isSeries = computed(() => !this.movie()?.tmdbType || (this.movie()?.tmdbType === 'movie' && !!episodeOf(this.movie()!)));
   facts = computed(() => {
     const { year, runtime, rating, seasons } = this.movie()?.details ?? {};
     return [
@@ -231,6 +260,23 @@ export class MoviePageComponent implements OnInit {
   markWatched(m: Movie): void {
     this.svc.update(m.id, { status: 'watched' satisfies MovieStatus });
     if (this.playing()) this.router.navigate(['/movies', m.id], { replaceUrl: true });
+  }
+
+  isEpisode(m: Movie, v: MovieVideo): boolean {
+    return m.tmdbType === 'tv' || v.season !== undefined || v.episode !== undefined;
+  }
+
+  markEpisode(m: Movie, v: MovieVideo): void {
+    this.svc.updateVideo(v.id, { watched: true }).subscribe({
+      error: () => this.toast.error('Nie udało się zapisać zmiany.'),
+    });
+    this.router.navigate(['/movies', m.id], { replaceUrl: true });
+  }
+
+  /** The film may have joined another entry. */
+  onMatched(id: string): void {
+    this.matching.set(false);
+    if (id !== this.id()) this.router.navigate(['/movies', id], { replaceUrl: true });
   }
 
   setNumber(m: Movie, key: 'season' | 'episode', event: Event): void {

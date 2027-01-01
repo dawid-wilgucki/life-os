@@ -40,6 +40,6 @@ export function parseFilmTitle(raw: string): FilmTitle {
 }
 
 /** Address of a TMDB image: w185 fits a face, w342 a poster, w780 a tile, w1280 a backdrop. */
-export function tmdbImage(path: string | undefined, size: 'w92' | 'w185' | 'w342' | 'w780' | 'w1280'): string | null {
+export function tmdbImage(path: string | undefined, size: 'w92' | 'w185' | 'w300' | 'w342' | 'w780' | 'w1280'): string | null {
   return path && /^\/[\w-]+\.\w+$/.test(path) ? `https://image.tmdb.org/t/p/${size}${path}` : null;
 }

@@ -5,6 +5,7 @@ import type { Movie, TmdbHit } from '@life-os/shared-types';
 import { Observable, Subscription, of, switchMap } from 'rxjs';
 import { parseFilmTitle, tmdbImage } from './film-title';
 import { MoviesService } from './movies.service';
+import { seasonOf } from './series';
 
 const ERRORS: Record<string, string> = {
   tmdb_not_configured: 'Brakuje tokenu TMDB w ustawieniach serwera.',
@@ -32,6 +33,26 @@ const ERRORS: Record<string, string> = {
         @if (left() > 1) { <span class="text-slate-500">(zostało: {{ left() }})</span> }
       </p>
 
+      @if (joining(); as target) {
+        <form (ngSubmit)="join(target)">
+          @if (target.tmdbType === 'tv') {
+            <p class="mb-3">„{{ target.title }}” jest już na liście. Który to odcinek?</p>
+            <div class="mb-4 flex flex-wrap gap-3 text-sm text-slate-400">
+              <label class="flex items-center gap-2">
+                Sezon <input class="lo-input w-20" type="number" min="0" max="999" name="season" [(ngModel)]="season" required />
+              </label>
+              <label class="flex items-center gap-2">
+                Odcinek <input class="lo-input w-20" type="number" min="0" max="9999" name="episode" [(ngModel)]="episode" required />
+              </label>
+            </div>
+          } @else {
+            <p class="mb-4">„{{ target.title }}” jest już na liście. Połączyć oba wpisy? Zostanie link z wpisu „{{ movie().title }}”.</p>
+          }
+          @if (error()) { <p class="mb-3 text-sm text-red-400" role="alert">{{ error() }}</p> }
+          <button type="submit" class="lo-btn" [disabled]="busy()">{{ target.tmdbType === 'tv' ? 'Dodaj odcinek' : 'Połącz' }}</button>
+          <button type="button" class="lo-btn-ghost ml-2" [disabled]="busy()" (click)="joining.set(null)">Wróć</button>
+        </form>
+      } @else {
       <form class="mb-4 flex gap-2" (ngSubmit)="search()">
         <input
           class="lo-input min-w-0 flex-1" name="query" [(ngModel)]="query" maxlength="300"
@@ -70,6 +91,7 @@ const ERRORS: Record<string, string> = {
         }
       </ul>
       <button class="lo-btn-ghost mt-3" [disabled]="busy()" (click)="skipped.emit()">Pomiń</button>
+      }
     </dialog>
   `,
 })
@@ -80,7 +102,8 @@ export class MovieMatchComponent implements AfterViewInit {
   movie = input.required<Movie>();
   /** How many films wait, this one included. */
   left = input(1);
-  matched = output<void>();
+  /** The id of the film, or of the entry that it joined. */
+  matched = output<string>();
   skipped = output<void>();
   closed = output<void>();
 
@@ -88,6 +111,10 @@ export class MovieMatchComponent implements AfterViewInit {
   hits = signal<TmdbHit[]>([]);
   busy = signal(false);
   error = signal('');
+  /** This title is already on the list as another entry. */
+  joining = signal<Movie | null>(null);
+  season: number | null = null;
+  episode: number | null = null;
   private request?: Subscription;
 
   constructor() {
@@ -98,6 +125,7 @@ export class MovieMatchComponent implements AfterViewInit {
         const movie = this.movie();
         if (movie.id === id) return;
         id = movie.id;
+        this.joining.set(null);
         const { query, year } = parseFilmTitle(movie.title);
         this.query = year ? `${query} (${year})` : query;
         untracked(() => this.search());
@@ -128,21 +156,58 @@ export class MovieMatchComponent implements AfterViewInit {
   pick(hit: TmdbHit): void {
     if (this.busy()) return;
     const movie = this.movie();
-    const { season, episode } = parseFilmTitle(movie.title);
-    this.start();
     // The name of the series replaces "… S01E02", so save the numbers first.
-    const isNew = hit.tmdbType === 'tv' && season !== undefined && movie.season === undefined && movie.episode === undefined;
-    const numbers: Observable<Movie | null> = isNew ? this.svc.patch(movie.id, { season, episode }) : of(null);
+    const inTitle = parseFilmTitle(movie.title);
+    const episode = movie.episode ?? inTitle.episode;
+    const season = movie.season ?? inTitle.season ?? (episode === undefined ? undefined : 1);
+
+    const target = this.onList(hit);
+    if (target) {
+      this.season = season ?? 1;
+      this.episode = episode ?? null;
+      this.error.set('');
+      this.joining.set(target);
+      if (hit.tmdbType === 'tv' && episode !== undefined) this.join(target);
+      return;
+    }
+    const numbers = hit.tmdbType === 'tv' ? this.saveNumbers(season, episode) : of(null);
+    this.start();
     this.request = numbers.pipe(switchMap(() => this.svc.match(movie.id, hit))).subscribe({
-      next: () => {
-        this.busy.set(false);
-        this.matched.emit();
-      },
+      next: () => this.finish(movie.id),
       error: (err) =>
         err instanceof HttpErrorResponse && err.status === 409
           ? this.fail(null, `„${hit.title}” jest już na liście. Wybierz inny tytuł albo pomiń.`)
           : this.fail(err, 'Nie udało się zapisać. Spróbuj ponownie.'),
     });
+  }
+
+  /** Moves the player of this film to the entry that is already there. */
+  join(target: Movie): void {
+    const [season, episode] = [this.season, this.episode];
+    const isSeries = target.tmdbType === 'tv';
+    if (isSeries && !(Number.isInteger(season) && Number.isInteger(episode))) return this.error.set('Podaj sezon i odcinek.');
+    const taken = isSeries && target.videos.some((v) => v.episode === episode && seasonOf(v) === season);
+    if (taken && !confirm(`Sezon ${season}, odcinek ${episode} jest już zapisany. Zastąpić jego link?`)) return;
+    const numbers = isSeries ? this.saveNumbers(season!, episode!) : of(null);
+    this.start();
+    this.request = numbers.pipe(switchMap(() => this.svc.merge(this.movie().id, target.id))).subscribe({
+      next: () => this.finish(target.id),
+      error: (err) => this.fail(err, 'Nie udało się połączyć wpisów. Spróbuj ponownie.'),
+    });
+  }
+
+  private saveNumbers(season?: number, episode?: number): Observable<unknown> {
+    const { id, season: oldSeason, episode: oldEpisode } = this.movie();
+    return season === oldSeason && episode === oldEpisode ? of(null) : this.svc.patch(id, { season, episode });
+  }
+
+  private finish(id: string): void {
+    this.busy.set(false);
+    this.matched.emit(id);
+  }
+
+  private onList(hit: TmdbHit): Movie | undefined {
+    return this.svc.movies().find((m) => m.id !== this.movie().id && m.tmdbType === hit.tmdbType && m.tmdbId === hit.tmdbId);
   }
 
   private start(): void {
@@ -165,6 +230,7 @@ export class MovieMatchComponent implements AfterViewInit {
       hit.tmdbType === 'tv' ? 'Serial' : 'Film',
       hit.year,
       hit.originalTitle !== hit.title && hit.originalTitle,
+      this.onList(hit) && 'już na liście',
     ].filter(Boolean).join(' · ');
   }
 }

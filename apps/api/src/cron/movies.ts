@@ -4,25 +4,25 @@ import { TmdbError, fetchDetails } from '../lib/tmdb';
 
 const DAY_MS = 86_400_000;
 /** TMDB data may be kept for 6 months at most: refresh earlier, drop it when that keeps failing. */
-const REFRESH_AFTER_DAYS = 150;
+const REFRESH_AFTER_DAYS = { movie: 150, tv: 7 }; // A series gets new episodes.
 const DROP_AFTER_DAYS = 180;
 /** Two requests per film, and a run of the free Worker may make 50. */
-const PER_RUN = 10;
+const PER_TYPE = 5;
 
 export async function refreshMovieDetails(env: Env): Promise<void> {
   const db = createSupabase(env);
   const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS).toISOString();
 
-  if (env.TMDB_READ_TOKEN) {
+  for (const type of env.TMDB_READ_TOKEN ? (['tv', 'movie'] as const) : []) {
     const { data, error } = await db
       .from('movies')
       .select('id, tmdb_type, tmdb_id')
-      .not('tmdb_id', 'is', null)
+      .eq('tmdb_type', type)
       // Dropped ones wait for the user, so they cannot block the others.
       .not('details', 'is', null)
-      .lt('details_fetched_at', daysAgo(REFRESH_AFTER_DAYS))
+      .lt('details_fetched_at', daysAgo(REFRESH_AFTER_DAYS[type]))
       .order('details_fetched_at')
-      .limit(PER_RUN);
+      .limit(PER_TYPE);
     if (error) throw new Error(error.message);
     for (const row of data) {
       try {

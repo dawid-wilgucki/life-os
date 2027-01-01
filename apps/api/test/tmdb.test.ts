@@ -134,14 +134,19 @@ it('takes a wrong match back', async () => {
 
 it('refreshes old details, one failure does not stop the rest, and drops what is too old', async () => {
   reply = (url, method) => {
+    if (url.searchParams.get('tmdb_type') === 'eq.tv') return Response.json([]);
     if (url.pathname === '/3/movie/1') return new Response('{}', { status: 500 });
     if (isTmdb(url)) return Response.json(film);
     return method === 'GET' ? Response.json([{ id: 'a', tmdb_type: 'movie', tmdb_id: 1 }, { id: 'b', tmdb_type: 'movie', tmdb_id: 550 }]) : new Response(null, { status: 204 });
   };
   await refreshMovieDetails(env);
   const daysAgo = (r: { url: URL }) => (Date.now() - Date.parse(r.url.searchParams.get('details_fetched_at')!.replace('lt.', ''))) / 86_400_000;
-  expect(daysAgo(requests[0])).toBeCloseTo(150, 1); // fresh films are left alone
-  expect(requests[0].url.searchParams.getAll('details')).toEqual(['not.is.null']);
+  // Fresh ones are left alone; a series gets new episodes, so it is read more often.
+  expect(requests[0].url.searchParams.get('tmdb_type')).toBe('eq.tv');
+  expect(daysAgo(requests[0])).toBeCloseTo(7, 1);
+  expect(requests[1].url.searchParams.get('tmdb_type')).toBe('eq.movie');
+  expect(daysAgo(requests[1])).toBeCloseTo(150, 1);
+  expect(requests[1].url.searchParams.getAll('details')).toEqual(['not.is.null']);
   const changes = requests.filter((r) => r.method === 'PATCH');
   expect(changes).toHaveLength(2);
   expect(Object.fromEntries(changes[0].url.searchParams)).toMatchObject({ id: 'eq.b', tmdb_type: 'eq.movie', tmdb_id: 'eq.550' });
@@ -158,4 +163,27 @@ it('drops the details of a title that TMDB has removed', async () => {
   };
   await refreshMovieDetails(env);
   expect(requests.find((r) => r.method === 'PATCH')!.body).toMatchObject({ details: null });
+});
+
+it('lists the episodes of a season, in English where there is no Polish description', async () => {
+  const episodes = [
+    { episode_number: 1, name: 'Nadchodzi zima', overview: 'Opis.', runtime: 62, air_date: '2011-04-17', still_path: '/a.jpg' },
+    { episode_number: 2, name: '', overview: '', runtime: null, air_date: null, still_path: null },
+  ];
+  reply = (url) => {
+    if (!isTmdb(url)) return Response.json({ tmdb_id: 1399 });
+    const english = url.searchParams.get('language') === 'en-US';
+    return Response.json({ episodes: english ? episodes.map((e) => ({ ...e, overview: 'English.' })) : episodes });
+  };
+  expect(await api('GET', '/m1/seasons/1')).toEqual({
+    status: 200,
+    body: [
+      { number: 1, name: 'Nadchodzi zima', overview: 'Opis.', runtime: 62, airDate: '2011-04-17', still: '/a.jpg' },
+      { number: 2, name: 'Odcinek 2', overview: 'English.' },
+    ],
+  });
+  expect(requests[1].url.pathname).toBe('/3/tv/1399/season/1');
+  reply = () => Response.json([]);
+  expect((await api('GET', '/m1/seasons/1')).status).toBe(404); // not a series
+  expect((await api('GET', '/m1/seasons/x')).status).toBe(400);
 });

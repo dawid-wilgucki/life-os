@@ -16,11 +16,6 @@ function touchedAt(m: Movie): number {
   return Math.max(Date.parse(m.updatedAt), Date.parse(m.videos[0]?.lastPlayedAt ?? '') || 0);
 }
 
-/** Also a watched film that is being played again. */
-export function isStarted(m: Movie): boolean {
-  return m.status === 'watching' || !!m.videos[0]?.position;
-}
-
 const COMPARE: Record<SortKey, (a: Movie, b: Movie) => number> = {
   recent: (a, b) => touchedAt(b) - touchedAt(a),
   added: (a, b) => b.createdAt.localeCompare(a.createdAt),

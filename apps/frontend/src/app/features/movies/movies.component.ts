@@ -7,9 +7,10 @@ import { ToastService } from '../../core/toast.service';
 import { PageBackgroundComponent } from '../../shared/page-background.component';
 import { parseFilmTitle } from './film-title';
 import { type MovieDraft, parseEmbed, readDraft, toHttps } from './movie-link';
-import { SORTS, type SortKey, episodeOf, genresOf, isStarted, posterOf, sortMovies, tileOf, watchedPercent } from './movie-list';
+import { SORTS, type SortKey, episodeOf, genresOf, posterOf, sortMovies, tileOf, watchedPercent } from './movie-list';
 import { MovieMatchComponent } from './movie-match.component';
 import { MoviesService } from './movies.service';
+import { isStarted, nextEpisode } from './series';
 import { TmdbNoticeComponent } from './tmdb-notice.component';
 
 type Tab = MovieStatus | 'all';
@@ -64,7 +65,7 @@ const EMPTY: MovieDraft = { title: '', pageUrl: '', embedUrl: '', posterUrl: '' 
           <ul class="row">
             @for (m of watching(); track m.id) {
               <li class="w-60 shrink-0 sm:w-72">
-                <a class="tile aspect-video" [routerLink]="[m.id]" [queryParams]="{ play: m.videos[0]?.id }" [attr.aria-label]="'Oglądaj dalej: ' + m.title">
+                <a class="tile aspect-video" [routerLink]="[m.id]" [queryParams]="{ play: m.videos[0].id }" [attr.aria-label]="'Oglądaj dalej: ' + m.title">
                   🎬
                   @if (tile(m); as src) {
                     <img [src]="src" alt="" loading="lazy" referrerpolicy="no-referrer" (error)="hide($event)" />
@@ -76,6 +77,32 @@ const EMPTY: MovieDraft = { title: '', pageUrl: '', embedUrl: '', posterUrl: '' 
                 </a>
                 <a class="mt-2 block truncate text-sm font-medium hover:underline" [routerLink]="[m.id]">{{ m.title }}</a>
                 <span class="text-xs text-slate-400">{{ episode(m) }}</span>
+              </li>
+            }
+          </ul>
+        </section>
+      }
+
+      @if (upNext().length) {
+        <section class="mb-8">
+          <h2 class="mb-3 text-lg font-semibold">Następny odcinek</h2>
+          <ul class="row">
+            @for (n of upNext(); track n.movie.id) {
+              <li class="w-60 shrink-0 sm:w-72">
+                <a
+                  class="tile aspect-video" [routerLink]="[n.movie.id]" [queryParams]="{ play: n.video?.id }"
+                  [attr.aria-label]="'Następny odcinek: ' + n.movie.title + ' ' + episode(n)"
+                >
+                  🎬
+                  @if (tile(n.movie); as src) {
+                    <img [class.brightness-50]="!n.video" [src]="src" alt="" loading="lazy" referrerpolicy="no-referrer" (error)="hide($event)" />
+                  }
+                  @if (n.video) {
+                    <span class="play"><svg viewBox="0 0 24 24" class="h-6 w-6" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg></span>
+                  }
+                </a>
+                <a class="mt-2 block truncate text-sm font-medium hover:underline" [routerLink]="[n.movie.id]">{{ n.movie.title }}</a>
+                <span class="text-xs text-slate-400">{{ episode(n) }}{{ n.video ? '' : ' · dodaj link' }}</span>
               </li>
             }
           </ul>
@@ -222,6 +249,12 @@ export class MoviesComponent implements OnInit {
     return sortMovies(this.inTab(this.tab()).filter((m) => !genre || m.details?.genres.includes(genre)), this.sort());
   });
   watching = computed(() => sortMovies(this.svc.movies().filter(isStarted), 'recent'));
+  upNext = computed(() =>
+    sortMovies(this.svc.movies(), 'recent').flatMap((movie) => {
+      const next = nextEpisode(movie);
+      return next ? [{ movie, ...next }] : [];
+    }),
+  );
   newest = computed(() => sortMovies(this.svc.movies(), 'added').slice(0, NEWEST));
 
   /** Films waiting for the "Which title is it?" window, the current one first. */
