@@ -134,7 +134,8 @@ it('takes a wrong match back', async () => {
 
 it('refreshes old details, one failure does not stop the rest, and drops what is too old', async () => {
   reply = (url, method) => {
-    if (url.searchParams.get('tmdb_type') === 'eq.tv') return Response.json([]);
+    if (method === 'GET' && url.searchParams.get('tmdb_type') === 'eq.tv') return Response.json([{ id: 's', tmdb_type: 'tv', tmdb_id: 1399 }]);
+    if (url.pathname === '/3/tv/1399') return Response.json({ name: 'Gra o tron', seasons: [{ season_number: 1, name: 'Sezon 1', episode_count: 10 }] });
     if (url.pathname === '/3/movie/1') return new Response('{}', { status: 500 });
     if (isTmdb(url)) return Response.json(film);
     return method === 'GET' ? Response.json([{ id: 'a', tmdb_type: 'movie', tmdb_id: 1 }, { id: 'b', tmdb_type: 'movie', tmdb_id: 550 }]) : new Response(null, { status: 204 });
@@ -144,10 +145,12 @@ it('refreshes old details, one failure does not stop the rest, and drops what is
   // Fresh ones are left alone; a series gets new episodes, so it is read more often.
   expect(requests[0].url.searchParams.get('tmdb_type')).toBe('eq.tv');
   expect(daysAgo(requests[0])).toBeCloseTo(7, 1);
-  expect(requests[1].url.searchParams.get('tmdb_type')).toBe('eq.movie');
-  expect(daysAgo(requests[1])).toBeCloseTo(150, 1);
-  expect(requests[1].url.searchParams.getAll('details')).toEqual(['not.is.null']);
-  const changes = requests.filter((r) => r.method === 'PATCH');
+  const films = requests.find((r) => r.method === 'GET' && r.url.searchParams.get('tmdb_type') === 'eq.movie')!;
+  expect(daysAgo(films)).toBeCloseTo(150, 1);
+  expect(films.url.searchParams.getAll('details')).toEqual(['not.is.null']);
+  const [series, ...changes] = requests.filter((r) => r.method === 'PATCH');
+  expect(Object.fromEntries(series.url.searchParams)).toMatchObject({ id: 'eq.s', tmdb_type: 'eq.tv', tmdb_id: 'eq.1399' });
+  expect(series.body).toMatchObject({ details: { seasons: [{ number: 1, episodes: 10 }] } });
   expect(changes).toHaveLength(2);
   expect(Object.fromEntries(changes[0].url.searchParams)).toMatchObject({ id: 'eq.b', tmdb_type: 'eq.movie', tmdb_id: 'eq.550' });
   expect(changes[0].body).toMatchObject({ details: { year: 1999 }, details_fetched_at: expect.any(String) });
@@ -183,7 +186,10 @@ it('lists the episodes of a season, in English where there is no Polish descript
     ],
   });
   expect(requests[1].url.pathname).toBe('/3/tv/1399/season/1');
-  reply = () => Response.json([]);
-  expect((await api('GET', '/m1/seasons/1')).status).toBe(404); // not a series
+  // The database does the filtering: a film comes back only when nobody asks for a series.
+  requests = [];
+  reply = (url) => Response.json(url.searchParams.get('tmdb_type') === 'eq.tv' ? [] : { tmdb_id: 550 });
+  expect((await api('GET', '/m1/seasons/1')).status).toBe(404);
+  expect(requests.some((r) => isTmdb(r.url))).toBe(false);
   expect((await api('GET', '/m1/seasons/x')).status).toBe(400);
 });

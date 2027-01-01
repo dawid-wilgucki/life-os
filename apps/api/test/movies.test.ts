@@ -251,7 +251,7 @@ it('changes the number of an episode and whether it was watched', async () => {
 
   requests = [];
   await change({ season: 1, episode: 4, watched: false });
-  expect(requests[0].body).toEqual({ season: 1, episode: 4, position_seconds: 0, watched_at: null });
+  expect(requests[0].body).toEqual({ season: 1, episode: 4, position_seconds: 0, watched_at: null, last_played_at: expect.any(String) });
   expect(requests.map((r) => r.method)).toEqual(['PATCH', 'GET']);
 
   reply = () => Response.json({ code: '23505', message: 'x' }, { status: 409 });

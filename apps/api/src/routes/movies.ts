@@ -359,9 +359,9 @@ moviesRouter.patch('/videos/:videoId', async (c) => {
     c,
     {
       ...numbers,
-      ...(watched !== undefined && { position_seconds: 0, watched_at: watched ? now : null }),
-      // The next episode is counted from the last one played.
-      ...(watched && { last_played_at: now }),
+      // The next episode is counted from the last one played, and a save that is
+      // still on its way must not undo this.
+      ...(watched !== undefined && { position_seconds: 0, watched_at: watched ? now : null, last_played_at: now }),
     },
     watched ? 'whole' : null,
   );

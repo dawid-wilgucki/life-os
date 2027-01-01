@@ -39,6 +39,9 @@ it('wakes up a watched series only for a saved episode', () => {
   const all = [video(1, 3, seen)];
   expect(nextEpisode(series(all, { status: 'watched' }))).toBeUndefined();
   expect(nextEpisode(series([...all, video(2, 1)], { status: 'watched' }))?.episode).toBe(1);
+  // Never played here, so the newest one is first; or an earlier one was unmarked.
+  expect(nextEpisode(series([video(2, 1), ...all], { status: 'watched' }))?.season).toBe(2);
+  expect(nextEpisode(series([video(1, 2), ...all], { status: 'watched' }))?.episode).toBe(2);
 });
 
 it('tells what is to be continued', () => {
